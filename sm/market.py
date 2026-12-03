@@ -1,5 +1,6 @@
 """NSE clock in IST (hours, holidays) and plain HTTP helpers shared by the app."""
 import json
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -9,14 +10,36 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+try:  # NSE's Akamai bot protection rejects urllib's TLS fingerprint with 403; this speaks like Chrome
+    from curl_cffi import requests as _browser
+except Exception:  # optional: fall back to plain urllib if it is not installed
+    _browser = None
+
 IST = ZoneInfo("Asia/Kolkata")
-UA = {"User-Agent": "Mozilla/5.0"}
+UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"}
 DATA = Path(__file__).resolve().parent.parent / "data"
 DATA.mkdir(exist_ok=True)
 HOLI = DATA / "holidays.json"
+_BROWSER, _BROWSER_LOCK = None, threading.Lock()
+
+
+def _nse(url, timeout):
+    """A browser-fingerprinted GET for nseindia.com, which refuses plain urllib requests."""
+    global _BROWSER
+    with _BROWSER_LOCK:
+        if _BROWSER is None:
+            _BROWSER = _browser.Session(impersonate="chrome")
+        r = _BROWSER.get(url, timeout=timeout, headers={"Referer": "https://www.nseindia.com/"})
+        r.raise_for_status()
+        return r.content
 
 
 def get(url, timeout=20):
+    if _browser is not None and "nseindia.com" in url:
+        try:
+            return _nse(url, timeout)
+        except Exception:
+            pass  # let plain urllib have a go; it may still work on some networks
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
