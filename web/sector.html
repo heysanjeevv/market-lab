@@ -571,7 +571,7 @@ async function tick() {
   try {
     const syms = onScreen();
     const t = await (await fetch("/api/tick?syms=" + encodeURIComponent(syms.join(",")))).json();
-    $("livep").innerHTML = t.market === "open" ? `<span class="dot"></span>Live · NSE indices · ${new Date(t.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"})}` : `<span class="dot" style="background:#9aa3b2;animation:none"></span>Market ${esc(t.market)}`;
+    $("livep").innerHTML = t.market === "open" ? `<span class="dot"></span>Live · ${t.nse === false ? '<span title="NSE refused the app\'s requests: prices from Yahoo, sectors from NSE\'s archive lists; sectors Yahoo has no index for show their stocks\' middle move">Yahoo + NSE archive</span>' : "NSE indices"} · ${new Date(t.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"})}` : `<span class="dot" style="background:#9aa3b2;animation:none"></span>Market ${esc(t.market)}`;
     if (ST.view === "horizon" && ST.range === "today" && AT == null && !PLAY) {
       DATA.sectors.forEach(s => { const x = t.sectors[s.name]; if (x && x.v != null) s.v = x.v; });
       if (t.nifty.v != null) DATA.nifty.v = t.nifty.v;
