@@ -1,0 +1,39 @@
+/* Inherited by the dashboard's shadow roots and shared by standalone pages. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --theme-bg: #101113;
+  --theme-surface: #181a1e;
+  --theme-soft: #22252b;
+  --theme-line: #343840;
+  --theme-ink: #ffffff;
+  --theme-ink2: #d9dde5;
+  --theme-muted: #a7afbd;
+  --theme-up: #65d99a;
+  --theme-down: #ff8595;
+  --theme-up-bg: #152c22;
+  --theme-down-bg: #341d25;
+  --theme-up-line: #306446;
+  --theme-down-line: #74404d;
+  --theme-blue: #91b5ff;
+  --theme-blue-bg: #202c43;
+  --theme-blue-line: #3b527d;
+  --theme-gold: #f0c477;
+  --theme-gold-bg: #30291c;
+  --theme-gold-line: #665432;
+  --theme-label: rgba(24,26,30,.94);
+  --theme-loading: rgba(16,17,19,.8);
+  --theme-on-accent: #101113;
+}
+html[data-theme="light"] { color-scheme: light; }
+.theme-toggle {
+  border: 1px solid var(--theme-line,#d9dee6);
+  border-radius: 6px;
+  padding: 6px 12px;
+  background: var(--theme-surface,#fff);
+  color: var(--theme-ink,#141a26);
+  font: 600 12px Inter,system-ui,sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.theme-toggle:hover { background: var(--theme-soft,#eef1f5); }
+.theme-toggle:focus-visible { outline: 2px solid var(--theme-blue,#2563eb); outline-offset: 3px; }

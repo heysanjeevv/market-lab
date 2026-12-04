@@ -3,16 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/theme.css">
+<script src="/theme.js"></script>
 <title>Market Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <style>
-html,body{margin:0;background:#edf0f3}
+html,body{margin:0;background:var(--theme-bg,#edf0f3)}
 .section{display:block}
-.divider{height:1px;background:#d9dee6;margin:8px 22px 6px}
-#disc{position:sticky;top:0;z-index:50;background:#fff7e0;border-bottom:1px solid #f1d58a;color:#6b4e00;font:12px Inter,system-ui,sans-serif;padding:7px 22px;text-align:center}
-#boot{font:13px Inter,system-ui,sans-serif;color:#6b7487;padding:40px;text-align:center}
+.divider{height:1px;background:var(--theme-line,#d9dee6);margin:8px 22px 6px}
+#disc{position:sticky;top:0;z-index:50;background:var(--theme-gold-bg,#fff7e0);border-bottom:1px solid var(--theme-gold-line,#f1d58a);color:var(--theme-gold,#6b4e00);font:12px Inter,system-ui,sans-serif;padding:7px 22px;text-align:center}
+#boot{font:13px Inter,system-ui,sans-serif;color:var(--theme-muted,#6b7487);padding:40px;text-align:center}
 </style>
 </head>
 <body>
@@ -35,7 +37,10 @@ async function mount(hostId, url) {
     .replace(/:root/g, ":host").replace(/html,body\{/g, ":host{display:block;");
   const code = [...doc.querySelectorAll("script:not([src])")].map(s => s.textContent);
   doc.querySelectorAll("script").forEach(s => s.remove());
-  root.innerHTML = `<style>${css}</style>` + doc.body.innerHTML;
+  // The combined dashboard uses the Smart Money header's single theme toggle.
+  if (hostId !== "smart-host") doc.querySelectorAll(".theme-toggle").forEach(b => b.remove());
+  root.innerHTML = `<link rel="stylesheet" href="/theme.css"><style>${css}</style>` + doc.body.innerHTML;
+  root.querySelectorAll(".theme-toggle").forEach(window.MarketTheme.bindToggle);
   // its code looks things up in its own part only
   const scoped = new Proxy(document, {get(t, p) {
     if (p === "getElementById") return id => root.getElementById(id);

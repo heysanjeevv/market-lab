@@ -86,6 +86,8 @@ backtest. It takes 10-20 minutes the first time.
 - Windows: double-click `run.bat`
 
 Then open **http://localhost:8810** (it opens by itself). Keep the window running while you use it.
+The dashboard starts in dark mode. Use the **Light mode / Dark mode** button at the top to switch;
+your browser remembers the choice across reloads and the standalone dashboard pages.
 Refresh the data and backtest any time with `.venv/bin/python -m lab.setup` (Windows: `.venv\Scripts\python -m lab.setup`).
 
 ## Data sources
