@@ -366,7 +366,8 @@ def tick(syms):
     out = {s: {"ltp": r2(L.price(s).get("ltp")), "pct": r2(L.price(s).get("pct"))} for s in syms}
     ix = {s["name"]: {"v": r2(L.index_value(s["index"]).get("pct")), "last": L.index_value(s["index"]).get("last")} for s in U.SECTORS}
     n = L.index_value("NIFTY 50")
-    return {"stocks": out, "sectors": ix, "nifty": {"v": r2(n.get("pct")), "last": n.get("last")}, "time": L.S["time"], "market": M.market_status()}
+    return {"stocks": out, "sectors": ix, "nifty": {"v": r2(n.get("pct")), "last": n.get("last")}, "time": L.S["time"], "market": M.market_status(),
+            "nse": L.S["nse_ok"]}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -445,8 +446,11 @@ class Handler(SimpleHTTPRequestHandler):
 def boot():
     log = lambda m: print(m, flush=True)
     U.U["list"] = U.nifty500()
-    if U.CLS.exists():
-        U.U["cls"] = json.loads(U.CLS.read_text())
+    try:        # sectors from NSE's archive files, so the map draws even while NSE's quote API refuses
+        U.U["fallback"] = U.fallback_classification(U.U["list"])
+    except Exception as e:
+        log(f"archive sectors: {e}")
+    U.U["cls"] = {**U.U["fallback"], **(json.loads(U.CLS.read_text()) if U.CLS.exists() else {})}
     threading.Thread(target=L.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=F.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=LV.run, kwargs={"log": log}, daemon=True).start()
