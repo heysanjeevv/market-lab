@@ -9,14 +9,34 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+try:  # NSE's bot protection fingerprints the TLS handshake and blocks urllib;
+      # curl_cffi impersonates a real browser's, so it is the fast path.
+    from curl_cffi import requests as _cr
+except Exception:
+    _cr = None
+
 IST = ZoneInfo("Asia/Kolkata")
 UA = {"User-Agent": "Mozilla/5.0"}
 DATA = Path(__file__).resolve().parent.parent / "data"
 DATA.mkdir(exist_ok=True)
 HOLI = DATA / "holidays.json"
 
+_SES = _cr.Session(impersonate="chrome") if _cr else None
+
 
 def get(url, timeout=20):
+    global _SES
+    if _SES is not None:
+        try:
+            r = _SES.get(url, timeout=timeout, headers={"Referer": "https://www.nseindia.com/"})
+            if r.status_code == 403:          # session cookies went stale: fresh browser session
+                _SES.close()
+                _SES = _cr.Session(impersonate="chrome")
+                r = _SES.get(url, timeout=timeout, headers={"Referer": "https://www.nseindia.com/"})
+            r.raise_for_status()
+            return r.content
+        except Exception:                     # curl_cffi path failed: the plain path still works for Yahoo/NSE archives
+            pass
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
