@@ -347,21 +347,31 @@ def search(q):
     return out
 
 
+def stock_names():
+    names = {sym: item.get("name") or sym for sym, item in U.U["cls"].items()}
+    names.update({sym: item.get("name") or sym for sym, item in U.U["list"].items()})
+    names.update(TU.search_equity_names(M.now_ist().date()))
+    return names
+
+
 def search_stocks(query):
     q = " ".join(query.upper().split())[:80]
     if not q:
         return []
-    names = {sym: item.get("name") or sym for sym, item in U.U["cls"].items()}
-    names.update({sym: item.get("name") or sym for sym, item in U.U["list"].items()})
-    names.update(TU.search_equity_names(M.now_ist().date()))
     ranked = []
-    for sym, name in names.items():
+    for sym, name in stock_names().items():
         company = " ".join(name.upper().split())
         if q not in sym and not all(word in company for word in q.split()):
             continue
         priority = 0 if sym == q else 1 if sym.startswith(q) else 2 if company.startswith(q) else 3
         ranked.append((priority, sym, name))
     return [{"sym": sym, "name": name} for _, sym, name in sorted(ranked)[:12]]
+
+
+def lookup_stocks(body):
+    symbols = BT.symbol_list(body.get("symbols", []))
+    names = stock_names()
+    return [{"sym": sym, "name": names[sym]} for sym in symbols if sym in names]
 
 
 def chart(sym, tf):
@@ -424,6 +434,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         handlers = {"/api/indicators": TA.chart_studies,
+                    "/api/lab/stock-lookup": lookup_stocks,
                     "/api/lab/custom-backtest": lambda body: BT.run(body, TU.resolve)}
         if path not in handlers:
             return self.send_json({"error": "Unknown endpoint."}, 404)

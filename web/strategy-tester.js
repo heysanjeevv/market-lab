@@ -43,7 +43,7 @@
     }};
   }
 
-  function stockSearch(addStock) {
+  function stockSearch(addStock, removeLastStock) {
     const node = el("div", null, {class: "tester-stock-search"});
     const input = el("input", null, {type: "search", placeholder: "e.g. Kotak Mahindra Bank", maxlength: 80, autocomplete: "off",
       role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "tester-stock-results"});
@@ -64,7 +64,7 @@
     }
     function choose(index) {
       if (!matches[index]) return;
-      const {message, added} = addStock(matches[index].sym);
+      const {message, added} = addStock(matches[index]);
       input.value = "";
       close();
       input.focus();
@@ -100,11 +100,16 @@
           input.setAttribute("aria-expanded", String(records.length > 0));
           status.textContent = records.length ? "" : "No matching NSE stocks.";
         } catch (error) {
-          if (requestId === id) status.textContent = "Stock search is unavailable. You can still enter symbols below.";
+          if (requestId === id) status.textContent = "Stock search is unavailable. Try again.";
         }
       }, 180);
     };
     input.onkeydown = event => {
+      if (event.isComposing) return;
+      if (event.key === "Backspace" && !input.value) {
+        if (!event.repeat && removeLastStock()) event.preventDefault();
+        return;
+      }
       if (event.key === "Escape") { close(); return; }
       if (event.key === "Enter") {
         event.preventDefault();
@@ -119,7 +124,7 @@
     };
     input.onblur = close;
     input.onfocus = () => { if (input.value.trim()) input.oninput(); };
-    return node;
+    return {node, input};
   }
 
   function makeOperand(registry, side, initial) {
@@ -216,7 +221,6 @@
     const end = el("input", null, {type: "date", required: "", max: dateFormat.format(new Date())});
     const cost = el("input", null, {type: "number", value: 0.1, step: "any", min: 0, max: 10, required: ""});
     const download = el("input", null, {type: "checkbox"});
-    const symbolText = el("textarea", null, {rows: 2, placeholder: "RELIANCE, TCS, M&M", maxlength: 12000});
     const saved = select([], "Saved stock lists");
     const listName = el("input", null, {type: "text", maxlength: 45, placeholder: "e.g. My watchlist"});
     const lists = storageRead();
@@ -226,7 +230,29 @@
     downloadLabel.className = "tester-checkbox";
     const custom = el("div", null, {class: "tester-custom"});
     const listControls = el("div", null, {class: "tester-inputs"});
-    const symbols = () => [...new Set(symbolText.value.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
+    const stockList = el("ul", null, {class: "tester-stock-list", role: "list", "aria-label": "Selected stocks"});
+    const stocks = new Map();
+    let pendingList;
+    function showStocks() {
+      stockList.replaceChildren();
+      for (const [sym, name] of stocks) {
+        const chip = el("li");
+        const remove = button("×", () => {
+          removeStock(sym);
+          finder.input.focus();
+        });
+        remove.setAttribute("aria-label", "Remove " + name + " (" + sym + ")");
+        chip.append(el("span", name), remove);
+        stockList.append(chip);
+      }
+    }
+    function removeStock(sym) {
+      pendingList?.abort();
+      if (!stocks.delete(sym)) return false;
+      showStocks();
+      listStatus.textContent = sym + " removed.";
+      return true;
+    }
     const saveLists = () => {
       try { localStorage.setItem("market-lab-stock-lists", JSON.stringify([...lists])); }
       catch (_) { listStatus.textContent = "Saved for this page only. Browser storage is unavailable."; }
@@ -238,40 +264,67 @@
     }
     listControls.append(label("Saved lists", saved), label("List name", listName),
       button("Save list", () => {
-        const name = listName.value.trim(), stocks = symbols();
-        if (!name || !stocks.length || stocks.length > 600 || stocks.some(s => !/^[A-Z0-9][A-Z0-9&_-]{0,29}$/.test(s))) {
-          listStatus.textContent = "Enter a name and 1–600 valid NSE symbols.";
+        if (pendingList) return;
+        const name = listName.value.trim();
+        if (!name || !stocks.size) {
+          listStatus.textContent = "Enter a list name and select at least one stock.";
           return;
         }
         if (lists.size >= 50 && !lists.has(name)) {
           listStatus.textContent = "Delete a saved list before creating another.";
           return;
         }
-        lists.set(name, stocks);
+        lists.set(name, [...stocks.keys()]);
         listOptions(name);
         listStatus.textContent = "List saved.";
         saveLists();
       }), button("Delete list", () => {
         if (!saved.value) return;
+        pendingList?.abort();
         lists.delete(saved.value);
         listOptions();
         listName.value = "";
         listStatus.textContent = "List deleted.";
         saveLists();
       }), listStatus);
-    const finder = stockSearch(symbol => {
-      const stocks = symbols();
-      if (stocks.includes(symbol)) return {message: symbol + " is already on the list.", added: false};
-      if (stocks.length >= 600) return {message: "The list can hold up to 600 stocks.", added: false};
-      symbolText.value = [...stocks, symbol].join(", ");
-      return {message: symbol + " added.", added: true};
-    });
-    custom.append(finder, label("NSE stock symbols", symbolText), listControls);
-    saved.onchange = () => {
-      if (!saved.value) return;
-      symbolText.value = lists.get(saved.value).join(", ");
-      listName.value = saved.value;
+    const finder = stockSearch(({sym, name}) => {
+      if (stocks.has(sym)) return {message: sym + " is already on the list.", added: false};
+      if (stocks.size >= 600) return {message: "The list can hold up to 600 stocks.", added: false};
+      stocks.set(sym, name);
+      showStocks();
       listStatus.textContent = "";
+      return {message: sym + " added.", added: true};
+    }, () => removeStock([...stocks.keys()].at(-1)));
+    custom.append(finder.node, stockList, listControls);
+    saved.onchange = async () => {
+      pendingList?.abort();
+      const name = saved.value;
+      if (!name) {
+        listStatus.textContent = "";
+        return;
+      }
+      const controller = new AbortController();
+      pendingList = controller;
+      finder.input.disabled = true;
+      listStatus.textContent = "Loading saved stocks…";
+      try {
+        const symbols = lists.get(name);
+        const records = await request("/api/lab/stock-lookup", {symbols}, controller.signal);
+        if (controller.signal.aborted) return;
+        stocks.clear();
+        records.forEach(({sym, name}) => stocks.set(sym, name));
+        showStocks();
+        listName.value = name;
+        listStatus.textContent = records.length < symbols.length
+          ? "Some saved symbols could not be found in the stock directory." : "";
+      } catch (error) {
+        if (!controller.signal.aborted) listStatus.textContent = "Could not load saved stocks. Try again.";
+      } finally {
+        if (pendingList === controller) {
+          pendingList = undefined;
+          finder.input.disabled = false;
+        }
+      }
     };
     listOptions();
     function updateMode() {
@@ -341,7 +394,11 @@
 
     form.onsubmit = async event => {
       event.preventDefault();
-      const body = {mode: mode.value, universe: index.value, symbols: symbols(), start: start.value,
+      if (mode.value === "custom" && (pendingList || !stocks.size)) {
+        state.textContent = pendingList ? "Loading saved stocks…" : "Select at least one stock to run a backtest.";
+        return;
+      }
+      const body = {mode: mode.value, universe: index.value, symbols: [...stocks.keys()], start: start.value,
         end: end.value, cost: cost.valueAsNumber, download: download.checked, entry: entry.read(), exit: exit.read()};
       run.disabled = true;
       clearChart();
