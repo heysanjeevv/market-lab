@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/theme.css">
 <script src="/theme.js"></script>
+<link rel="stylesheet" href="/research-tools.css">
+<script src="/indicator-controls.js"></script>
+<script src="/strategy-tester.js"></script>
 <title>Market Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -39,7 +42,7 @@ async function mount(hostId, url) {
   doc.querySelectorAll("script").forEach(s => s.remove());
   // The combined dashboard uses the Smart Money header's single theme toggle.
   if (hostId !== "smart-host") doc.querySelectorAll(".theme-toggle").forEach(b => b.remove());
-  root.innerHTML = `<link rel="stylesheet" href="/theme.css"><style>${css}</style>` + doc.body.innerHTML;
+  root.innerHTML = `<link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/research-tools.css"><style>${css}</style>` + doc.body.innerHTML;
   root.querySelectorAll(".theme-toggle").forEach(window.MarketTheme.bindToggle);
   // its code looks things up in its own part only
   const scoped = new Proxy(document, {get(t, p) {

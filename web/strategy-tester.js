@@ -1,0 +1,311 @@
+(() => {
+  const {el, select, paramFields, catalog, request} = window.MarketStudies;
+  const INDICES = [["NIFTY", "Nifty 50"], ["NIFTY500", "Nifty 500"],
+    ["SENSEX", "Sensex"], ["BANKNIFTY", "Bank Nifty"]];
+  const FRAMES = [["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]];
+  const COMPARISONS = ["crosses above", "crosses below", "above", "below", "at least", "at most"];
+  const format = (value, unit = "") => value == null ? "—" : Number(value).toLocaleString("en-IN", {maximumFractionDigits: 2}) + unit;
+  const dateFormat = new Intl.DateTimeFormat("en-CA", {timeZone: "Asia/Kolkata",
+    year: "numeric", month: "2-digit", day: "2-digit"});
+
+  function label(text, input) {
+    const node = el("label", text);
+    node.append(input);
+    return node;
+  }
+  function button(text, handler) {
+    const node = el("button", text, {type: "button"});
+    node.onclick = handler;
+    return node;
+  }
+  function storageRead() {
+    try { return new Map(JSON.parse(localStorage.getItem("market-lab-stock-lists") || "[]")); }
+    catch (_) { return new Map(); }
+  }
+  function table(headers) {
+    const table = el("table");
+    const row = el("tr");
+    headers.forEach(value => row.append(el("th", value, {scope: "col"})));
+    const head = el("thead"), body = el("tbody");
+    head.append(row);
+    table.append(head, body);
+    const scroll = el("div", null, {class: "tester-scroll"});
+    scroll.append(table);
+    return {scroll, body, row(values) {
+      const tr = el("tr");
+      values.forEach(value => {
+        const cell = el("td");
+        if (value instanceof Node) cell.append(value);
+        else cell.textContent = value;
+        tr.append(cell);
+      });
+      body.append(tr);
+    }};
+  }
+
+  function makeOperand(registry, side, initial) {
+    const markets = [["open", "Open"], ["high", "High"], ["low", "Low"], ["close", "Close"], ["volume", "Volume"]];
+    const indicators = Object.entries(registry).filter(([key]) => key !== "vwap")
+      .map(([key, value]) => [key, value.label]);
+    const name = select([["number", "Number"], ...markets, ...indicators], side + " value");
+    const frame = select(FRAMES, side + " timeframe");
+    const value = el("input", null, {type: "number", step: "any", value: initial.value ?? 0, required: ""});
+    name.value = initial.name;
+    frame.value = initial.timeframe || "daily";
+    const node = el("div", null, {class: "tester-operand"});
+    let params, output;
+    const render = () => {
+      params = output = null;
+      node.replaceChildren(label(side, name));
+      if (name.value === "number") {
+        node.append(label("Threshold", value));
+        return;
+      }
+      node.append(label("Timeframe", frame));
+      const spec = registry[name.value];
+      if (!spec) return;
+      params = paramFields(spec);
+      if (spec.outputs.length > 1) {
+        output = select(spec.outputs.map(key => [key, key]), side + " indicator output");
+        node.append(label("Line", output));
+      }
+      node.append(params.node);
+    };
+    name.onchange = render;
+    render();
+    return {node, read() {
+      if (name.value === "number") return {name: name.value, value: value.valueAsNumber};
+      return {name: name.value, timeframe: frame.value, params: params?.read(), output: output?.value};
+    }};
+  }
+
+  function makeGroup(registry, action, initialOp, threshold) {
+    const group = el("fieldset", null, {class: "tester-group"});
+    const join = select([["all", "All conditions (AND)"], ["any", "Any condition (OR)"]], action + " match");
+    const list = el("div", null, {class: "tester-rules"});
+    const rules = [];
+    const add = button("Add condition", () => addRule("above", 0, "close"));
+    function updateButtons() {
+      rules.forEach(rule => rule.remove.disabled = rules.length === 1);
+      add.disabled = rules.length >= 12;
+    }
+    function addRule(op, value, name) {
+      const left = makeOperand(registry, "Left", {name, timeframe: name === "rsi" ? "monthly" : "daily"});
+      const right = makeOperand(registry, "Right", {name: "number", value});
+      const comparison = select(COMPARISONS.map(v => [v, v]), action + " comparison");
+      comparison.value = op;
+      const row = el("div", null, {class: "tester-rule"});
+      const rule = {read: () => ({left: left.read(), op: comparison.value, right: right.read()})};
+      rule.remove = button("Remove", () => {
+        rules.splice(rules.indexOf(rule), 1);
+        row.remove();
+        updateButtons();
+      });
+      row.append(left.node, label("Comparison", comparison), right.node, rule.remove);
+      list.append(row);
+      rules.push(rule);
+      updateButtons();
+    }
+    group.append(el("legend", action), label("Match", join), list, add);
+    addRule(initialOp, threshold, "rsi");
+    return {node: group, read: () => ({join: join.value, rules: rules.map(rule => rule.read())})};
+  }
+
+  function mount(root) {
+    const heading = el("h2", "Strategy Tester");
+    const intro = el("p", "Build entry and exit rules, then test an index or compare individual stocks.");
+    const loadStatus = el("p", "Loading the rule builder…", {role: "status"});
+    root.append(heading, intro, loadStatus);
+    function start() {
+      catalog().then(registry => {
+        loadStatus.remove();
+        build(root, registry);
+      }).catch(error => {
+        loadStatus.replaceChildren(document.createTextNode(error.message + " "), button("Retry", start));
+      });
+    }
+    start();
+  }
+
+  function build(root, registry) {
+    const form = el("form");
+    const inputs = el("div", null, {class: "tester-inputs"});
+    const mode = select([["index", "Index itself"], ["members", "Index constituents"], ["custom", "Custom stocks"]], "Test target");
+    const index = select(INDICES, "Index");
+    const range = select([["5", "Last 5 years"], ["6", "Last 6 years"], ["10", "Last 10 years"], ["custom", "Custom dates"]], "Date preset");
+    const start = el("input", null, {type: "date", required: ""});
+    const end = el("input", null, {type: "date", required: "", max: dateFormat.format(new Date())});
+    const cost = el("input", null, {type: "number", value: 0.1, step: "any", min: 0, max: 10, required: ""});
+    const download = el("input", null, {type: "checkbox"});
+    const symbolText = el("textarea", null, {rows: 2, placeholder: "RELIANCE, TCS, M&M", maxlength: 12000});
+    const saved = select([], "Saved stock lists");
+    const listName = el("input", null, {type: "text", maxlength: 45, placeholder: "e.g. My watchlist"});
+    const lists = storageRead();
+    const listStatus = el("span", "", {role: "status"});
+    const indexLabel = label("Index", index);
+    const downloadLabel = label("Download extra history (index or up to 30 stocks)", download);
+    downloadLabel.className = "tester-checkbox";
+    const custom = el("div", null, {class: "tester-custom"});
+    const listControls = el("div", null, {class: "tester-inputs"});
+    const symbols = () => [...new Set(symbolText.value.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
+    const saveLists = () => {
+      try { localStorage.setItem("market-lab-stock-lists", JSON.stringify([...lists])); }
+      catch (_) { listStatus.textContent = "Saved for this page only. Browser storage is unavailable."; }
+    };
+    function listOptions(selected = "") {
+      saved.replaceChildren(el("option", "Select a list", {value: ""}));
+      for (const key of lists.keys()) saved.append(el("option", key, {value: key}));
+      saved.value = selected;
+    }
+    listControls.append(label("Saved lists", saved), label("List name", listName),
+      button("Save list", () => {
+        const name = listName.value.trim(), stocks = symbols();
+        if (!name || !stocks.length || stocks.length > 600 || stocks.some(s => !/^[A-Z0-9][A-Z0-9&_-]{0,29}$/.test(s))) {
+          listStatus.textContent = "Enter a name and 1–600 valid NSE symbols.";
+          return;
+        }
+        if (lists.size >= 50 && !lists.has(name)) {
+          listStatus.textContent = "Delete a saved list before creating another.";
+          return;
+        }
+        lists.set(name, stocks);
+        listOptions(name);
+        listStatus.textContent = "List saved.";
+        saveLists();
+      }), button("Delete list", () => {
+        if (!saved.value) return;
+        lists.delete(saved.value);
+        listOptions();
+        listName.value = "";
+        listStatus.textContent = "List deleted.";
+        saveLists();
+      }), listStatus);
+    custom.append(label("NSE stock symbols", symbolText), listControls);
+    saved.onchange = () => {
+      if (!saved.value) return;
+      symbolText.value = lists.get(saved.value).join(", ");
+      listName.value = saved.value;
+      listStatus.textContent = "";
+    };
+    listOptions();
+    function updateMode() {
+      custom.hidden = mode.value !== "custom";
+      indexLabel.hidden = mode.value === "custom";
+      downloadLabel.hidden = mode.value === "members";
+      if (mode.value === "members") download.checked = false;
+    }
+    mode.onchange = updateMode;
+    updateMode();
+    function setDates() {
+      if (range.value === "custom") return;
+      end.value = dateFormat.format(new Date());
+      const [year, month, day] = end.value.split("-").map(Number);
+      const earlierYear = year - Number(range.value);
+      const lastDay = new Date(Date.UTC(earlierYear, month, 0)).getUTCDate();
+      start.value = new Date(Date.UTC(earlierYear, month - 1, Math.min(day, lastDay))).toISOString().slice(0, 10);
+    }
+    range.onchange = setDates;
+    start.onchange = end.onchange = () => { range.value = "custom"; };
+    setDates();
+    inputs.append(label("Test target", mode), indexLabel, label("Date range", range), label("Start", start),
+      label("End", end), label("Cost per side (%)", cost), downloadLabel);
+
+    const entry = makeGroup(registry, "Entry", "crosses above", 50);
+    const exit = makeGroup(registry, "Exit", "crosses below", 40);
+    const note = el("p", "Long only. Signals use completed candles. Orders fill at the next available session’s open. Each symbol starts with its own balance.", {class: "muted"});
+    const run = el("button", "Run backtest", {type: "submit", class: "tester-run"});
+    const state = el("p", "", {role: "status"});
+    const report = el("div", null, {class: "tester-report"});
+    form.append(inputs, custom, entry.node, exit.node, note, run, state);
+    root.append(form, report);
+
+    let chart;
+    window.addEventListener("themechange", () => chart?.applyOptions(window.MarketTheme.chartOptions()));
+    function clearChart() {
+      chart?.remove();
+      chart = null;
+    }
+    function showDetail(container, item) {
+      clearChart();
+      container.replaceChildren();
+      const summary = el("p", [
+        "Return " + format(item.return, "%"), "Buy and hold " + format(item.buyHold, "%"),
+        "Max drawdown " + format(item.drawdown, "%"), "Win rate " + format(item.winRate, "%"),
+        item.trades + " closed trades",
+      ].join(" · "));
+      container.append(el("h3", item.symbol), summary,
+        el("p", "Evaluated " + item.from + " to " + item.to + " · Available candles from " + item.historyFrom, {class: "muted"}));
+      if (item.downloadIssue) container.append(el("p", "Used available cached data. " + item.downloadIssue, {class: "muted"}));
+      if (window.LightweightCharts && item.equity.length > 1) {
+        const plot = el("div", null, {class: "tester-equity", "aria-label": "Strategy and buy-and-hold equity curve"});
+        container.append(el("div", "Equity from 100 · Blue: strategy · Grey: buy and hold", {class: "muted"}), plot);
+        chart = LightweightCharts.createChart(plot, {...window.MarketTheme.chartOptions(), autoSize: true});
+        const series = [[chart.addLineSeries({color: "#4f87ee", priceLineVisible: false}), "strategy"],
+          [chart.addLineSeries({color: "#8b95a6", priceLineVisible: false}), "buyHold"]];
+        for (const [line, key] of series) line.setData(item.equity.map(point => ({time: point.date, value: point[key]})));
+        chart.timeScale().fitContent();
+      }
+      const trades = table(["Entry signal", "Entry", "Entry price", "Exit signal", "Exit", "Exit price", "Return"]);
+      const log = [...item.tradeLog];
+      if (item.openTrade) log.push(item.openTrade);
+      for (const trade of log) trades.row([trade.entrySignal, trade.entry, format(trade.entryPrice), trade.exitSignal || "—",
+        trade.exit || "Open", format(trade.exitPrice), format(trade.return, "%")]);
+      container.append(el("h4", "Trade log"), log.length ? trades.scroll : el("p", "No orders filled in this date range."));
+    }
+
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const body = {mode: mode.value, universe: index.value, symbols: symbols(), start: start.value,
+        end: end.value, cost: cost.valueAsNumber, download: download.checked, entry: entry.read(), exit: exit.read()};
+      run.disabled = true;
+      clearChart();
+      report.replaceChildren();
+      state.textContent = "Running backtest…";
+      try {
+        const data = await request("/api/lab/custom-backtest", body);
+        state.textContent = data.results.length + " of " + data.requested + " symbols evaluated.";
+        report.append(el("p", data.source, {class: "muted"}));
+        if (data.skipped.length) {
+          const missing = el("details");
+          missing.append(el("summary", data.skipped.length + " symbols skipped"));
+          const list = el("ul");
+          data.skipped.forEach(item => list.append(el("li", item.symbol + " · " + item.reason)));
+          missing.append(list);
+          report.append(missing);
+        }
+        if (!data.results.length) return;
+        const detail = el("div", null, {class: "tester-detail", "aria-live": "polite"});
+        if (data.results.length === 1 && data.results[0].equity) {
+          report.append(detail);
+          showDetail(detail, data.results[0]);
+          return;
+        }
+        const results = table(["Symbol", "Return", "Buy & hold", "Max drawdown", "Trade count", "Evaluated from", "Through"]);
+        let selected = 0;
+        for (const item of data.results) {
+          const open = button(item.symbol, async () => {
+            const sequence = ++selected;
+            clearChart();
+            detail.textContent = "Loading " + item.symbol + "…";
+            try {
+              const result = await request("/api/lab/custom-backtest", {...body, detail: item.symbol, download: false});
+              if (sequence !== selected || !detail.isConnected) return;
+              if (!result.results.length) throw new Error(result.skipped[0]?.reason || "No detail is available.");
+              showDetail(detail, result.results[0]);
+            } catch (error) {
+              if (sequence === selected && detail.isConnected) detail.textContent = error.message;
+            }
+          });
+          results.row([open, format(item.return, "%"), format(item.buyHold, "%"), format(item.drawdown, "%"),
+            item.trades, item.from, item.to]);
+        }
+        report.append(el("h3", "Results by symbol"), results.scroll, detail);
+      } catch (error) {
+        state.textContent = error.message;
+      } finally {
+        run.disabled = false;
+      }
+    };
+  }
+  window.MarketTester = {mount};
+})();

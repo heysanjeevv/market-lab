@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/theme.css">
 <script src="/theme.js"></script>
+<link rel="stylesheet" href="/research-tools.css">
+<script src="/indicator-controls.js"></script>
 <title>Smart Money</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
@@ -176,7 +178,8 @@ button.on{background:var(--theme-blue-bg,#eef2ff);border-color:var(--blue);color
 <div id="modal"><div class="box" id="mbox">
   <div class="mh"><div><h2 id="mname"></h2><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><button id="mx">✕</button></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
-  <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
+  <div id="studies"></div>
+  <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div id="study-panes"></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
   <div class="note">Scroll or pinch to zoom · drag to move · switch each layer above · the last candle updates live every 3 seconds.</div>
 </div></div>
 <script>
@@ -602,25 +605,41 @@ setInterval(load, 4000);
 
 // ---------- pop-up chart with the smart-money layers, live last candle ----------
 let MC, MS, MV, MD = null, MTF = "5m", MSYM = null, MQ = null;
+const studies = window.MarketStudies.attach({controls: $("studies"), panes: $("study-panes")});
+let chartRequest = 0;
+const higherTimeframe = () => MTF === "1wk" || MTF === "1mo";
 const LAY = {ob: true, fvg: true, structure: true, liquidity: true, vwap: true};
 function openChart(sym) { MSYM = sym; MTF = isIdx(sym) ? "5m" : "1d"; $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); }
-function closeChart() { $("modal").style.display = "none"; clearInterval(MQ); render(); }
+function closeChart() { chartRequest++; TSEQ++; studies.reset(); MD = null; $("modal").style.display = "none"; clearInterval(MQ); render(); }
 $("mx").onclick = closeChart; $("modal").onclick = e => { if (e.target.id === "modal") closeChart(); };
 addEventListener("keydown", e => { if (e.key === "Escape") closeChart(); });
 function bar() {
-  $("mtfs").innerHTML = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["60m", "1H"], ["1d", "D"]].map(([k, l]) => `<button data-tf="${k}" class="${k === MTF ? "on" : ""}">${l}</button>`).join(" ");
+  $("mtfs").innerHTML = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["60m", "1H"], ["1d", "D"], ["1wk", "W"], ["1mo", "M"]].map(([k, l]) => `<button data-tf="${k}" class="${k === MTF ? "on" : ""}">${l}</button>`).join(" ");
+  $("mlay").hidden = higherTimeframe();
+  $("mcw").closest(".mg").classList.toggle("higher-frame", higherTimeframe());
+  if (higherTimeframe()) $("tstrat").parentElement.style.display = "none";
   $("mlay").innerHTML = [["ob", "Order block"], ["fvg", "Fair value gaps"], ["structure", "Structure"], ["liquidity", "Liquidity"], ["vwap", "VWAP"], ["trades", "Trades"]].map(([k, l]) => `<button data-l="${k}" class="${LAY[k] ? "on" : ""}">${l}</button>`).join(" ");
 }
 $("mtfs").onclick = e => { if (e.target.dataset.tf) { MTF = e.target.dataset.tf; loadChart(); } };
 $("mlay").onclick = e => { const k = e.target.dataset.l; if (k) { LAY[k] = !LAY[k]; bar(); layers(); if (k === "trades") tload(); } };
 async function loadChart() {
+  const requestId = ++chartRequest;
+  TSEQ++;
+  studies.reset();
+  MD = null;
   bar();
   const s = BY[MSYM], ix = D && D.indices[MSYM];
   $("mname").textContent = MSYM;
   $("msub").textContent = s ? `${s.sector} · ${s.side === "bull" ? "BULLISH" : "BEARISH"} #${s.rank} OF ${s.side === "bull" ? D.bull.length : D.bear.length}` : ix ? "INDEX" : "";
   $("mbox").style.borderLeftColor = (s ? s.pct : ix ? ix.pct : 0) >= 0 ? "var(--up)" : "var(--down)";
   $("mlv").innerHTML = '<div class="muted">Loading…</div>';
-  const d = await (await fetch(`/api/sm/chart?sym=${encodeURIComponent(MSYM)}&tf=${MTF}`)).json();
+  let d;
+  try {
+    d = await (await fetch(`/api/sm/chart?sym=${encodeURIComponent(MSYM)}&tf=${MTF}`)).json();
+  } catch (error) {
+    d = {error: "Could not load chart data."};
+  }
+  if (chartRequest !== requestId) return;
   if (d.error) { $("mlv").innerHTML = `<div class="down">${esc(d.error)}</div>`; return; }
   MD = d;
   if (!MC) {
@@ -637,23 +656,27 @@ async function loadChart() {
   TR = null; SMK = []; MS.setMarkers([]);
   MS.setData(d.candles.map(({volume, ...c}) => c));
   MS.priceScale().applyOptions({autoScale: true}); MC.priceScale("right").applyOptions({autoScale: true});
-  const n = d.candles.length; MC.timeScale().setVisibleLogicalRange({from: Math.max(0, n - ({"1m": 220, "5m": 150, "15m": 130, "60m": 120, "1d": 200}[MTF])), to: n + 6});
-  price(d.ltp, d.prev); layers(); levels(); tload(); rload();
+  const n = d.candles.length; MC.timeScale().setVisibleLogicalRange({from: Math.max(0, n - ({"1m": 220, "5m": 150, "15m": 130, "60m": 120, "1d": 200, "1wk": 100, "1mo": 80}[MTF])), to: n + 6});
+  studies.set(MC, d.candles, MTF);
+  price(d.ltp, d.prev); layers(); levels();
+  if (!higherTimeframe()) tload(); else $("tpanel").replaceChildren();
+  rload();
 }
 function price(ltp, prev) { if (ltp == null) return; const p = prev ? (ltp / prev - 1) * 100 : null; $("mprice").innerHTML = `₹${Number(ltp).toLocaleString("en-IN", {minimumFractionDigits: 2})} · <span class="${p >= 0 ? "up" : "down"}">${pc(p)}</span>`; }
 function candleTick(ltp, time, prev) { liveCandle({ltp, time, prev}); }
 async function liveCandle(given) {
-  if (!MD || !MD.candles.length) return;
+  if (!MD || !MD.candles.length || higherTimeframe()) return;
+  const requestId = chartRequest;
   if (!given && window.RT && RT[MSYM]) return;          // the real-time stream is driving this chart
   try {
-    const q = given || await (await fetch(`/api/sm/quote?sym=${encodeURIComponent(MSYM)}`)).json(); if (!q.ltp) return;
+    const q = given || await (await fetch(`/api/sm/quote?sym=${encodeURIComponent(MSYM)}`)).json(); if (!q.ltp || requestId !== chartRequest) return;
     const last = MD.candles.at(-1);
     let t;
     if (MTF === "1d") { const day = s => new Date(s * 1000).toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"}); t = day(q.time) === day(last.time) ? last.time : Date.parse(day(q.time) + "T03:45:00Z") / 1000; }
     else { const sec = {"1m": 60, "5m": 300, "15m": 900, "60m": 3600}[MTF], off = 13500 % sec; t = Math.floor((q.time - off) / sec) * sec + off; }
     if (t > last.time) MD.candles.push({time: t, open: q.ltp, high: q.ltp, low: q.ltp, close: q.ltp});
     else { last.high = Math.max(last.high, q.ltp); last.low = Math.min(last.low, q.ltp); last.close = q.ltp; }
-    const c = MD.candles.at(-1); MS.update({time: c.time, open: c.open, high: c.high, low: c.low, close: c.close}); price(q.ltp, q.prev);
+    const c = MD.candles.at(-1); MS.update({time: c.time, open: c.open, high: c.high, low: c.low, close: c.close}); price(q.ltp, q.prev); studies.live();
   } catch (e) {}
 }
 let PL = [];
@@ -720,6 +743,7 @@ async function tload() {
   try {
     if (idx && !TLIST) TLIST = (await (await fetch("/api/lab/summary")).json()).list || [];
     if (!idx && !SLIST) { const s = await (await fetch("/api/lab/swing")).json(); SLIST = s.list || []; SEXITS = s.exits || {}; }
+    if (seq !== TSEQ || sym !== MSYM) return;
     const list = (idx ? TLIST : SLIST) || [];
     if (TSTRAT !== "candidate" && !list.includes(TSTRAT)) TSTRAT = "candidate";
     if (TEXIT && !(idx ? ["rr15", "rr2", "rr3", "trail", "eod"].includes(TEXIT) : SEXITS[TEXIT])) TEXIT = "";

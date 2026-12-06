@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/theme.css">
 <script src="/theme.js"></script>
+<link rel="stylesheet" href="/research-tools.css">
+<script src="/indicator-controls.js"></script>
+<script src="/strategy-tester.js"></script>
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <title>Swing Lab</title>
 <style>
 :root{--bg:var(--theme-bg,#edf0f3);--card:var(--theme-surface,#fff);--ink:var(--theme-ink,#141a26);--muted:var(--theme-muted,#6b7385);--line:var(--theme-line,#d9dee6);--up:var(--theme-up,#22a05a);--upbg:var(--theme-up-bg,#e8f6ee);--down:var(--theme-down,#dc3f54);--downbg:var(--theme-down-bg,#fdecef);--blue:var(--theme-blue,#2563eb)}
@@ -84,6 +88,7 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
     <div><h1>SWING <span>LAB</span></h1>
       <div class="sub">Holds of 2–40 days in delivery, tested on 5 years of NSE stocks after every cost. Click any stock on this page: its chart opens on the daily view with every past trade, the setup right now and its risk:reward.</div></div>
     <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Dark mode">Light mode</button>
+    <button id="jump-tester" class="tester-jump" type="button">Strategy Tester ↓</button>
     <div class="badges" id="badges"></div>
   </div>
   <div class="verdict" id="verdict">Loading…</div>
@@ -130,9 +135,12 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
 
   <div class="find" id="swrob"></div>
   <div class="note" id="foot"></div>
+  <section id="strategy-tester" class="tester" aria-label="Strategy Tester"></section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+window.MarketTester.mount($("strategy-tester"));
+$("jump-tester").onclick = () => $("strategy-tester").scrollIntoView();
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
 const sg = v => v == null ? "–" : (v > 0 ? "+" : "") + v;
 const show = (sym, strat) => window.labShow && window.labShow(sym, strat || "candidate", "1d");

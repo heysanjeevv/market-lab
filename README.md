@@ -62,6 +62,27 @@ To refresh the history and re-run the backtest, run `install.bat` (Windows) or `
   weaknesses list built from the numbers.
 - **Swing Lab:** a backtest of 23 swing strategies on 5 years of daily data **that you run yourself**, a radar of
   stocks whose pattern is forming, and what kind of stocks the rules worked best in, on your data.
+- **Indicators:** open a price chart and expand **Indicators** to add and edit overlays and separate panes.
+  Charts include weekly and monthly views, RSI, MACD, moving averages, and classic and exponential Bollinger
+  Bands with up to four simultaneous widths. Session VWAP needs intraday candles with volume.
+- **Strategy Tester:** open it from Swing Lab to build entry and exit rules using daily, weekly, or monthly
+  prices and indicators. Test an index price series, each of its constituents separately, or a saved
+  list of NSE symbols. The report shows the evaluated dates, skipped symbols, and each symbol's equity
+  curve and trades. Choose exact dates and an optional cost for each side of a trade.
+
+The tester uses completed candles and fills at the next available daily open. It starts in cash with
+one long position per symbol when a rule triggers. Open positions are marked at the last available
+close. Buy and hold is shown before trading costs. Constituents are the exchange's published list for
+one date, applied throughout the selected period, so the results have survivorship bias. The setup
+downloads around five years by default. Select **Download extra history** for an index or up to 30
+custom symbols to request longer history and indicator warmup data when the provider has it.
+Bulk constituent runs use cached prices. The report displays each symbol's actual coverage.
+
+Indicator references: [Wilder RSI calculation](https://www.tradingview.com/support/solutions/43000502338-relative-strength-index-rsi/),
+[Bollinger Bands, %B and BandWidth](https://www.bollingerbands.com/bollinger-bands),
+[exponential Bollinger Band rules](https://cmtassociation.org/technically_speaking/technically-speaking-march-2013/),
+and StockCharts' [indicators](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators)
+and [overlays](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays).
 
 ## Install (once)
 You need **Python 3.10 or newer** ([python.org/downloads](https://www.python.org/downloads/); on Windows tick
