@@ -78,22 +78,30 @@ def vwap(df):
     return (tp * v).groupby(day.values).cumsum() / v.groupby(day.values).cumsum().replace(0, np.nan)
 
 
-def read(df, swing=2, daily=None):
-    """Everything the levels panel shows for one intraday frame."""
-    if len(df) < 30:
+def read(df, swing=2, daily=None, *, aggregate=False):
+    """Read structure, zones, and liquidity on the supplied chart bars."""
+    if df.empty or len(df) < 30 and not aggregate:
         return None
-    a = S.analyse(df, swing)
-    d = a["df"]
-    ev = a["events"]
+    if len(df) >= 10:
+        analysis = S.analyse(df, swing)
+        d, ev = analysis["df"], analysis["events"]
+        bias, atr = analysis["bias"], analysis["atr"]
+    else:
+        d = df
+        ev = pd.DataFrame(columns=["time", "type", "dir", "level"])
+        bias, atr = "neutral", None
     day = _day(d.index)
     today = d[np.asarray(day == day[-1])]
     prev = d[np.asarray(day == sorted(set(day))[-2])] if len(set(day)) > 1 else None
     last = float(d["close"].iloc[-1])
-    out = {"price": last, "bias": a["bias"], "atr": a["atr"]}
+    out = {"price": last, "bias": bias, "atr": atr}
     tev = ev[ev["time"] >= today.index[0]] if len(ev) else ev
     le = ev.iloc[-1] if len(ev) else None
+    def label(t):
+        return t.tz_convert(IST).strftime("%d %b %Y") if aggregate else _hm(t)
+
     out["structure"] = {"last": None if le is None else {"type": le["type"], "dir": le["dir"], "level": round(float(le["level"]), 2),
-                                                          "time": _hm(le["time"]), "today": bool(le["time"] >= today.index[0])},
+                                                          "time": label(le["time"]), "today": bool(le["time"] >= today.index[0])},
                         "breaks_today": int(len(tev))}
     obs = [x for x in order_blocks(d, ev) if not x["broken"]]
     fv = [x for x in fvgs(d) if not x["filled"]]
@@ -110,19 +118,25 @@ def read(df, swing=2, daily=None):
         liq["pdh"], liq["pdl"], liq["pdc"] = float(pdrow["high"]), float(pdrow["low"]), float(pdrow["close"])
     elif prev is not None and len(prev):
         liq["pdh"], liq["pdl"], liq["pdc"] = float(prev["high"].max()), float(prev["low"].min()), float(prev["close"].iloc[-1])
-    m = (today.index.tz_convert(IST).hour * 60 + today.index.tz_convert(IST).minute) - 555
-    orng = today[np.asarray(m < 15)]
-    if len(orng):
-        liq["or_hi"], liq["or_lo"] = float(orng["high"].max()), float(orng["low"].min())
+    if not aggregate:
+        m = (today.index.tz_convert(IST).hour * 60 + today.index.tz_convert(IST).minute) - 555
+        orng = today[np.asarray(m < 15)]
+        if len(orng):
+            liq["or_hi"], liq["or_lo"] = float(orng["high"].max()), float(orng["low"].min())
     swept = []
+    sweep_events = []
     for k, side in (("pdh", 1), ("pdl", -1)):
         if k in liq:
             hit = today[today["high"] > liq[k]] if side > 0 else today[today["low"] < liq[k]]
             if len(hit):
-                swept.append(f"{k.upper()} {_hm(hit.index[0])}")
+                level = ("Previous high" if side > 0 else "Previous low") if aggregate else k.upper()
+                swept.append(f"{level} {label(hit.index[0])}")
+                sweep_events.append((hit.index[0], f"{level} swept"))
     liq["swept"] = swept
     out["liquidity"] = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in liq.items()}
-    vw = vwap(d)
+    vw = None if aggregate else vwap(d)
+    if aggregate and "volume" in d:
+        out["volume"] = float(today["volume"].sum())
     if vw is not None:
         out["vwap"] = round(float(vw.iloc[-1]), 2)
         up = today[today["close"] >= today["open"]]["volume"].sum()
@@ -146,13 +160,11 @@ def read(df, swing=2, daily=None):
     for z in order_blocks(d, ev):
         if z["formed"] >= today.index[0]:
             evs.append((z["formed"], f"Order block formed ({'bull' if z['dir'] > 0 else 'bear'})"))
-    for s in swept:
-        k, hm = s.split(" ")
-        evs.append((pd.Timestamp(f"{day[-1]} {hm}", tz=IST), f"{k} swept"))
+    evs.extend(sweep_events)
     evs.sort(key=lambda x: x[0])
     gaps = [(t, x) for t, x in evs if x.startswith("Gap")]
     rest = [(t, x) for t, x in evs if not x.startswith("Gap")]
-    out["events"] = [{"time": _hm(t), "text": x} for t, x in gaps + rest[-(16 - len(gaps)):]]
+    out["events"] = [{"time": label(t), "text": x} for t, x in gaps + rest[-(16 - len(gaps)):]]
     out["chart"] = {"events": [{"time": int(r["time"].timestamp()), "type": r["type"], "dir": r["dir"], "level": float(r["level"])} for _, r in ev.iterrows()][-40:],
                     "obs": [{**fmt(z), "end": None} for z in obs[-6:]], "fvgs": [fmt(z) for z in fv[-8:]],
                     "vwap": [{"time": int(t.timestamp()), "value": round(float(v), 2)} for t, v in vw.items() if t >= today.index[0] and not np.isnan(v)] if vw is not None else []}

@@ -125,72 +125,99 @@
       }
     }
     function drawForm() {
-      const chooser = select(Object.entries(registry).map(([key, study]) => [key, study.label]), "Indicator");
-      chooser.value = "rsi";
-      let fields, editing;
-      const renderFields = (values = {}) => {
-        fields?.node.remove();
-        fields = paramFields(registry[chooser.value], true, values);
-        form.insertBefore(fields.node, add);
-      };
-      const add = el("button", "Add", {type: "submit"});
-      const cancel = el("button", "Cancel edit", {type: "button", hidden: ""});
-      function stopEditing() {
-        editing = null;
-        chooser.disabled = false;
-        cancel.hidden = true;
-        add.textContent = "Add";
-        renderFields();
-      }
-      form.replaceChildren(chooser, add, cancel);
-      cancel.onclick = stopEditing;
-      chooser.onchange = () => renderFields();
-      form.onsubmit = event => {
-        event.preventDefault();
-        if (!editing && studies.length >= 20) {
-          status.textContent = "Remove an indicator before adding another.";
-          return;
-        }
-        const name = chooser.value, params = fields.read();
+      const options = Object.entries(registry).map(([key, study]) => [key, study.label]);
+      const list = el("div", null, {class: "study-drafts"});
+      const another = el("button", "Add another row", {type: "button"});
+      const add = el("button", "Add indicators", {type: "submit"});
+      const editor = el("form", null, {hidden: ""});
+      const drafts = [];
+      form.replaceChildren(list, another, add);
+      form.after(editor);
+      let editing;
+
+      function spec(name, params) {
         if (params.widths && (params.widths.length > 4 || params.widths.some(width => !Number.isFinite(width) || width < .1 || width > 10))) {
-          status.textContent = "Enter one to four widths between 0.1 and 10, separated by commas.";
-          return;
+          throw new Error("Enter one to four widths between 0.1 and 10, separated by commas.");
         }
         if (name === "macd" && params.fast >= params.slow) {
-          status.textContent = "MACD fast period must be shorter than its slow period.";
-          return;
+          throw new Error("MACD fast period must be shorter than its slow period.");
         }
         const width = params.widths?.join(", ");
         const label = registry[name].label + (params.period ? " (" + params.period + ")" : "") + (width ? " · " + width + "σ" : "");
-        const updateLabel = study => {
-          study.title.textContent = study.label;
-          study.remove.setAttribute("aria-label", "Remove " + study.label);
-          study.edit.setAttribute("aria-label", "Edit " + study.label);
-        };
-        if (editing) {
-          clear(editing);
-          Object.assign(editing, {params, label});
-          updateLabel(editing);
-          stopEditing();
-          calculate();
-          return;
+        return {name, params, label};
+      }
+      function updateDraftButtons() {
+        another.disabled = drafts.length + studies.length >= 20;
+        drafts.forEach(row => { row.remove.disabled = drafts.length === 1; });
+      }
+      function appendDraft(name) {
+        const row = el("div", null, {class: "study-draft"});
+        const chooser = select(options, "Indicator");
+        chooser.value = name;
+        const remove = el("button", "Remove row", {type: "button"});
+        let fields;
+        function renderFields() {
+          fields = paramFields(registry[chooser.value], true);
+          row.replaceChildren(chooser, fields.node, remove);
         }
+        const draft = {read: () => spec(chooser.value, fields.read()), remove};
+        chooser.onchange = renderFields;
+        remove.onclick = () => {
+          drafts.splice(drafts.indexOf(draft), 1);
+          row.remove();
+          updateDraftButtons();
+        };
+        drafts.push(draft);
+        list.append(row);
+        renderFields();
+        updateDraftButtons();
+        return chooser;
+      }
+      function stopEditing() {
+        editing = null;
+        editor.hidden = true;
+        editor.replaceChildren();
+        form.hidden = false;
+        status.textContent = "";
+      }
+      function updateLabel(study) {
+        study.title.textContent = study.label;
+        study.remove.setAttribute("aria-label", "Remove " + study.label);
+        study.edit.setAttribute("aria-label", "Edit " + study.label);
+      }
+      function startEditing(study) {
+        editing = study;
+        form.hidden = true;
+        editor.hidden = false;
+        const fields = paramFields(registry[study.name], true, study.params);
+        const cancel = el("button", "Cancel edit", {type: "button"});
+        cancel.onclick = () => { stopEditing(); study.edit.focus(); };
+        editor.replaceChildren(el("span", "Edit " + study.label), fields.node, el("button", "Apply", {type: "submit"}), cancel);
+        editor.onsubmit = event => {
+          event.preventDefault();
+          try {
+            const next = spec(study.name, fields.read());
+            clear(study);
+            Object.assign(study, next);
+            updateLabel(study);
+            stopEditing();
+            study.edit.focus();
+            calculate();
+          } catch (error) {
+            status.textContent = error.message;
+          }
+        };
+        (fields.node.querySelector("input") || cancel).focus();
+      }
+      function addStudy(next) {
         const badge = el("div", null, {class: "study-chip"});
         const note = el("small", "", {role: "status"});
         const title = el("span");
         const remove = el("button", "×", {type: "button"});
         const edit = el("button", "Edit", {type: "button"});
-        const study = {name, params, label, note, title, remove, edit, lines: new Map(), color: studies.length};
+        const study = {...next, note, title, remove, edit, lines: new Map(), color: studies.length};
         updateLabel(study);
-        edit.onclick = () => {
-          editing = study;
-          chooser.value = study.name;
-          chooser.disabled = true;
-          add.textContent = "Apply";
-          cancel.hidden = false;
-          renderFields(study.params);
-          form.querySelector("input")?.focus();
-        };
+        edit.onclick = () => startEditing(study);
         remove.onclick = () => {
           generation++;
           fetchController?.abort();
@@ -199,14 +226,33 @@
           if (editing === study) stopEditing();
           badge.remove();
           status.textContent = "";
+          updateDraftButtons();
           calculate();
         };
         badge.append(title, note, edit, remove);
         active.append(badge);
         studies.push(study);
-        calculate();
+      }
+      another.onclick = () => appendDraft("sma").focus();
+      form.onsubmit = event => {
+        event.preventDefault();
+        if (studies.length + drafts.length > 20) {
+          status.textContent = "Choose up to 20 active indicators.";
+          return;
+        }
+        try {
+          const batch = drafts.map(row => row.read());
+          batch.forEach(addStudy);
+          drafts.length = 0;
+          list.replaceChildren();
+          appendDraft(batch[0].name);
+          status.textContent = "";
+          calculate();
+        } catch (error) {
+          status.textContent = error.message;
+        }
       };
-      renderFields();
+      appendDraft("rsi");
     }
     menu.addEventListener("toggle", async () => {
       if (menu.open && !registry) {

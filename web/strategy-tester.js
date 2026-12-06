@@ -43,6 +43,82 @@
     }};
   }
 
+  function stockSearch(addStock) {
+    const node = el("div", null, {class: "tester-stock-search"});
+    const input = el("input", null, {type: "search", placeholder: "e.g. Kotak Mahindra Bank", maxlength: 80, autocomplete: "off",
+      role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "tester-stock-results"});
+    const results = el("div", null, {id: "tester-stock-results", role: "listbox", "aria-label": "Stock suggestions", hidden: ""});
+    const status = el("small", "", {role: "status", class: "muted"});
+    node.append(label("Find NSE stock by name or symbol", input), results, status);
+    let matches = [], selected = -1, timer, requestId = 0;
+    function close() {
+      requestId++;
+      clearTimeout(timer);
+      results.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      matches = [];
+      selected = -1;
+    }
+    function choose(index) {
+      if (!matches[index]) return;
+      status.textContent = addStock(matches[index].sym);
+      input.value = "";
+      close();
+      input.focus();
+    }
+    function activate(index) {
+      selected = index;
+      [...results.children].forEach((row, i) => row.setAttribute("aria-selected", String(i === index)));
+      const row = results.children[index];
+      input.setAttribute("aria-activedescendant", row.id);
+      row.scrollIntoView({block: "nearest"});
+    }
+    input.oninput = () => {
+      close();
+      status.textContent = "";
+      const query = input.value.trim(), id = requestId;
+      if (!query) return;
+      status.textContent = "Searching…";
+      timer = setTimeout(async () => {
+        try {
+          const records = await request("/api/search?type=stock&q=" + encodeURIComponent(query));
+          if (requestId !== id) return;
+          matches = records;
+          results.replaceChildren();
+          records.forEach((stock, index) => {
+            const option = el("div", null, {id: "tester-stock-option-" + index, role: "option", "aria-selected": "false"});
+            option.append(el("strong", stock.sym), el("span", stock.name));
+            option.onpointerdown = event => event.preventDefault();
+            option.onclick = () => choose(index);
+            results.append(option);
+          });
+          results.hidden = !records.length;
+          input.setAttribute("aria-expanded", String(records.length > 0));
+          status.textContent = records.length ? "" : "No matching NSE stocks.";
+        } catch (error) {
+          if (requestId === id) status.textContent = "Stock search is unavailable. You can still enter symbols below.";
+        }
+      }, 180);
+    };
+    input.onkeydown = event => {
+      if (event.key === "Escape") { close(); return; }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (matches.length) choose(Math.max(0, selected));
+      }
+      if (matches.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        const next = selected === -1 ? (event.key === "ArrowDown" ? 0 : matches.length - 1)
+          : (selected + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+        activate(next);
+      }
+    };
+    input.onblur = close;
+    input.onfocus = () => { if (input.value.trim()) input.oninput(); };
+    return node;
+  }
+
   function makeOperand(registry, side, initial) {
     const markets = [["open", "Open"], ["high", "High"], ["low", "Low"], ["close", "Close"], ["volume", "Volume"]];
     const indicators = Object.entries(registry).filter(([key]) => key !== "vwap")
@@ -180,7 +256,14 @@
         listStatus.textContent = "List deleted.";
         saveLists();
       }), listStatus);
-    custom.append(label("NSE stock symbols", symbolText), listControls);
+    const finder = stockSearch(symbol => {
+      const stocks = symbols();
+      if (stocks.includes(symbol)) return symbol + " is already on the list.";
+      if (stocks.length >= 600) return "The list can hold up to 600 stocks.";
+      symbolText.value = [...stocks, symbol].join(", ");
+      return symbol + " added.";
+    });
+    custom.append(finder, label("NSE stock symbols", symbolText), listControls);
     saved.onchange = () => {
       if (!saved.value) return;
       symbolText.value = lists.get(saved.value).join(", ");

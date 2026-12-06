@@ -1,11 +1,13 @@
 import unittest
 from datetime import date
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
 from lab import custom_backtest as bt
 from lab.indicators import CATALOG, calculate, chart_studies
+from app import higher_timeframe_chart, search_stocks
 
 
 def frame(dates, closes, opens=None, volumes=None):
@@ -66,6 +68,31 @@ class IndicatorTests(unittest.TestCase):
         for result in series:
             self.assertFalse(result["note"])
             self.assertEqual(len(next(iter(result["series"].values()))), len(dates))
+
+
+class ChartAndSearchTests(unittest.TestCase):
+    def test_higher_timeframe_sidebar_reads_aggregated_prices_and_volume(self):
+        daily = frame(["2025-01-02", "2025-01-03", "2025-01-09", "2025-01-10",
+                       "2025-02-03", "2025-02-04"], [100, 101, 106, 108, 99, 112],
+                      volumes=[100, 200, 300, 400, 500, 600])
+        for tf, high, low in [("1wk", 109, 105), ("1mo", 109, 99)]:
+            with self.subTest(tf=tf), patch("app.B.load", return_value=daily), \
+                    patch("app.B.extended_daily", return_value=daily):
+                chart = higher_timeframe_chart("TCS", tf)
+                read = chart["read"]
+                self.assertEqual((read["liquidity"]["pdh"], read["liquidity"]["pdl"]), (high, low))
+                self.assertEqual(read["volume"], 1100)
+                self.assertNotIn("or_hi", read["liquidity"])
+                self.assertEqual(read["chart"]["vwap"], [])
+                self.assertIn("Previous high 04 Feb 2025", read["liquidity"]["swept"])
+
+    def test_stock_search_matches_company_words_and_prioritizes_exact_symbols(self):
+        with patch("app.TU.search_equity_names", return_value={
+                "KOTAKBANK": "Kotak Mahindra Bank Limited", "KOTAKAMC": "Kotak Mahindra Asset Management",
+                "TCS": "Tata Consultancy Services Limited", "TCSCO": "TCS Company"}):
+            self.assertEqual(search_stocks("Kotak bank")[0]["sym"], "KOTAKBANK")
+            self.assertEqual(search_stocks(" tcs ")[0]["sym"], "TCS")
+            self.assertEqual(search_stocks(""), [])
 
 
 class StrategyTesterTests(unittest.TestCase):

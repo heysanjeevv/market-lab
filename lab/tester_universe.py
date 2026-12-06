@@ -4,6 +4,7 @@ import io
 import json
 import re
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 
 from . import bars
@@ -17,19 +18,33 @@ INDEX_NAMES = {
 NSE_LISTS = {"NIFTY500": "ind_nifty500list.csv", "NIFTY": "ind_nifty50list.csv",
              "BANKNIFTY": "ind_niftybanklist.csv"}
 BSE_SENSEX = "https://www.bseindices.com/AsiaIndexAPI/api/Codewise_Indices/w?code=16"
+NSE_EQUITIES = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
 
 
 def name_key(name):
     return re.sub(r"[^A-Z0-9]", "", re.sub(r"\b(?:LIMITED|LTD)\b", "", name.upper()))
 
 
+@lru_cache(maxsize=1)
+def equity_names(day):
+    csv_data = bars.M.get(NSE_EQUITIES, 6)
+    rows = csv.DictReader(io.StringIO(csv_data.decode("utf-8-sig")))
+    return {row["SYMBOL"]: row["NAME OF COMPANY"] for row in rows}
+
+
+@lru_cache(maxsize=1)
+def search_equity_names(day):
+    try:
+        return equity_names(day)
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
 def sensex_members():
     rows = bars.M.get_json(BSE_SENSEX, 12)["Table"]
-    csv_data = bars.M.get("https://archives.nseindia.com/content/equities/EQUITY_L.csv", 12)
-    equities = csv.DictReader(io.StringIO(csv_data.decode("utf-8-sig")))
     by_name = {}
-    for row in equities:
-        by_name.setdefault(name_key(row["NAME OF COMPANY"]), set()).add(row["SYMBOL"])
+    for symbol, name in equity_names(bars.M.now_ist().date()).items():
+        by_name.setdefault(name_key(name), set()).add(symbol)
     # BSE's table truncates these two company names. Their BSE codes are stable.
     aliases = {"532921": "ADANIPORTS", "532898": "POWERGRID"}
     symbols, unresolved = [], []

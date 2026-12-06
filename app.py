@@ -347,6 +347,23 @@ def search(q):
     return out
 
 
+def search_stocks(query):
+    q = " ".join(query.upper().split())[:80]
+    if not q:
+        return []
+    names = {sym: item.get("name") or sym for sym, item in U.U["cls"].items()}
+    names.update({sym: item.get("name") or sym for sym, item in U.U["list"].items()})
+    names.update(TU.search_equity_names(M.now_ist().date()))
+    ranked = []
+    for sym, name in names.items():
+        company = " ".join(name.upper().split())
+        if q not in sym and not all(word in company for word in q.split()):
+            continue
+        priority = 0 if sym == q else 1 if sym.startswith(q) else 2 if company.startswith(q) else 3
+        ranked.append((priority, sym, name))
+    return [{"sym": sym, "name": name} for _, sym, name in sorted(ranked)[:12]]
+
+
 def chart(sym, tf):
     rng = {"1m": "5d", "5m": "1mo", "15m": "60d", "60m": "2y", "1d": "5y"}[tf]
     y = sym if sym.startswith("^") else sym + ".NS"
@@ -376,6 +393,7 @@ def higher_timeframe_chart(sym, tf):
     frame.index = pd.DatetimeIndex(pd.Series(daily.index, index=periods).groupby(level=0).max())
     frame.index = frame.index.tz_localize(M.IST)
     return {"sym": sym, "tf": tf, "ltp": float(daily.close.iloc[-1]),
+            "read": smc.read(frame, swing=3, aggregate=True),
             "candles": [{"time": int(t.timestamp()), **row.to_dict()} for t, row in frame.iterrows()]}
 
 
@@ -474,6 +492,8 @@ class Handler(SimpleHTTPRequestHandler):
             if u.path == "/api/stock":
                 return self.send_json(stock_view(q.get("sym", "RELIANCE")))
             if u.path == "/api/search":
+                if q.get("type") == "stock":
+                    return self.send_json(search_stocks(q.get("q", "")))
                 return self.send_json(search(q.get("q", "")))
             if u.path == "/api/chart":
                 return self.send_json(chart(q.get("sym", "RELIANCE").upper(), q.get("tf", "5m")))
