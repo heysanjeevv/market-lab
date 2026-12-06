@@ -23,6 +23,7 @@ from sx import universe as U
 from lab import live as LV
 from lab import swing_live as SW
 from lab import research as RS
+from lab import bars as B, custom_backtest as BT, indicators as TA, tester_universe as TU
 from lab.strategies import STRATEGIES
 
 ROOT = Path(__file__).resolve().parent
@@ -361,6 +362,23 @@ def chart(sym, tf):
             "read": rd}
 
 
+def higher_timeframe_chart(sym, tf):
+    if not BT.SYMBOL.fullmatch(sym):
+        raise ValueError("Enter a valid chart symbol.")
+    daily = B.extended_daily(sym, B.load(sym, "1d"))
+    if daily is None or daily.empty:
+        daily = B.download(sym, "1d")
+    daily = BT.normal_days(daily)
+    if daily.empty:
+        raise ValueError("No daily candles for this symbol.")
+    periods = daily.index.to_period(BT.PERIODS["weekly" if tf == "1wk" else "monthly"])
+    frame = daily.groupby(periods).agg(BT.AGG)
+    frame.index = pd.DatetimeIndex(pd.Series(daily.index, index=periods).groupby(level=0).max())
+    frame.index = frame.index.tz_localize(M.IST)
+    return {"sym": sym, "tf": tf, "ltp": float(daily.close.iloc[-1]),
+            "candles": [{"time": int(t.timestamp()), **row.to_dict()} for t, row in frame.iterrows()]}
+
+
 def tick(syms):
     """Live prices for the symbols on screen (the page polls this every 3 seconds)."""
     out = {s: {"ltp": r2(L.price(s).get("ltp")), "pct": r2(L.price(s).get("pct"))} for s in syms}
@@ -385,10 +403,36 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        path = urlparse(self.path).path
+        handlers = {"/api/indicators": TA.chart_studies,
+                    "/api/lab/custom-backtest": lambda body: BT.run(body, TU.resolve)}
+        if path not in handlers:
+            return self.send_json({"error": "Unknown endpoint."}, 404)
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= 2_000_000:
+                raise ValueError("Invalid request size.")
+            if self.headers.get_content_type() != "application/json":
+                raise ValueError("Expected a JSON request.")
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                raise ValueError("Expected a JSON object.")
+            result = handlers[path](body)
+        except (ValueError, TypeError) as error:
+            return self.send_json({"error": str(error)}, 400)
+        except OSError as error:
+            return self.send_json({"error": str(error)}, 502)
+        return self.send_json(result)
+
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
+            if u.path == "/api/indicators":
+                return self.send_json(TA.CATALOG)
+            if u.path in ("/api/sm/chart", "/api/chart") and q.get("tf") in ("1wk", "1mo"):
+                return self.send_json(higher_timeframe_chart(q.get("sym", "NIFTY").upper(), q["tf"]))
             # Smart Money
             if u.path == "/api/sm/live":
                 return self.send_json(F.snapshot(paths=q.get("paths", "1") == "1"))

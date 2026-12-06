@@ -4,8 +4,11 @@ at a time; on HTTP 429 we wait, we do not work around it."""
 import csv
 import io
 import sys
+import tempfile
+import threading
 import time
 import urllib.parse
+from datetime import timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -19,10 +22,11 @@ INDICES = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "SENSEX": "^BSESN", "FINNI
            "NIFTYMETAL": "^CNXMETAL", "NIFTYFMCG": "^CNXFMCG", "NIFTYREALTY": "^CNXREALTY", "NIFTYENERGY": "^CNXENERGY",
            "NIFTYPSUBANK": "^CNXPSUBANK", "NIFTYINFRA": "^CNXINFRA", "NIFTYMIDCAP": "NIFTY_MIDCAP_100.NS", "INDIAVIX": "^INDIAVIX"}
 RANGE = {"5m": "60d", "60m": "730d", "1d": "5y"}
+HISTORY_LOCK = threading.Lock()
 
 
 def yahoo(sym):
-    return INDICES.get(sym, sym + ".NS")
+    return "^CRSLDX" if sym == "NIFTY500" else INDICES.get(sym, sym + ".NS")
 
 
 def universe():
@@ -39,8 +43,16 @@ def universe():
 
 
 def download(sym, tf):
-    y = urllib.parse.quote(yahoo(sym))
-    d = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{y}?interval={tf}&range={RANGE[tf]}", 30)["chart"]["result"][0]
+    return download_query(yahoo(sym), tf, {"range": RANGE[tf]})
+
+
+def download_query(symbol, tf, params):
+    query = urllib.parse.urlencode({"interval": tf, **params})
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?{query}"
+    data = M.get_json(url, 30)["chart"]
+    if not data.get("result"):
+        raise ValueError("Yahoo returned no price history for this range.")
+    d = data["result"][0]
     o = d["indicators"]["quote"][0]
     df = pd.DataFrame({k: o[k] for k in ("open", "high", "low", "close", "volume")},
                       index=pd.to_datetime(d["timestamp"], unit="s", utc=True).tz_convert(M.IST)).dropna(subset=["open", "high", "low", "close"])
@@ -69,6 +81,46 @@ def save(sym, tf, df):
 def load(sym, tf):
     p = path(sym, tf)
     return pd.read_pickle(p) if p.exists() else None
+
+
+def extended_daily(sym, current):
+    p = ROOT / "tester-daily" / f"{sym}.pkl"
+    if not p.exists():
+        return current
+    extra = pd.read_pickle(p)
+    if current is not None:
+        extra = pd.concat([extra, current])
+    return extra[~extra.index.duplicated(keep="last")].sort_index()
+
+
+def load_or_extend_daily(sym, current, start, end):
+    if start > end:
+        return current
+    params = {
+        "period1": int(pd.Timestamp(start, tz=M.IST).timestamp()),
+        "period2": int(pd.Timestamp(end + timedelta(days=1), tz=M.IST).timestamp()),
+    }
+    with HISTORY_LOCK:
+        try:
+            history = download_query(yahoo(sym), "1d", params)
+        finally:
+            time.sleep(0.4)
+        if history.empty:
+            return current
+        old = extended_daily(sym, current)
+        if old is not None:
+            history = pd.concat([old, history])
+        history = history[~history.index.duplicated(keep="last")].sort_index()
+        directory = ROOT / "tester-daily"
+        directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as file:
+            path = Path(file.name)
+        try:
+            history.to_pickle(path)
+            path.replace(directory / f"{sym}.pkl")
+        finally:
+            path.unlink(missing_ok=True)
+        return history
 
 
 def fetch_all(syms, tfs=("5m", "60m", "1d"), fresh_hours=6, log=print):
