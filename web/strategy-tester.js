@@ -57,15 +57,19 @@
       results.hidden = true;
       input.setAttribute("aria-expanded", "false");
       input.removeAttribute("aria-activedescendant");
+      status.textContent = "";
+      status.classList.remove("stock-added");
       matches = [];
       selected = -1;
     }
     function choose(index) {
       if (!matches[index]) return;
-      status.textContent = addStock(matches[index].sym);
+      const {message, added} = addStock(matches[index].sym);
       input.value = "";
       close();
       input.focus();
+      status.textContent = message;
+      status.classList.toggle("stock-added", added);
     }
     function activate(index) {
       selected = index;
@@ -76,7 +80,6 @@
     }
     input.oninput = () => {
       close();
-      status.textContent = "";
       const query = input.value.trim(), id = requestId;
       if (!query) return;
       status.textContent = "Searching…";
@@ -258,10 +261,10 @@
       }), listStatus);
     const finder = stockSearch(symbol => {
       const stocks = symbols();
-      if (stocks.includes(symbol)) return symbol + " is already on the list.";
-      if (stocks.length >= 600) return "The list can hold up to 600 stocks.";
+      if (stocks.includes(symbol)) return {message: symbol + " is already on the list.", added: false};
+      if (stocks.length >= 600) return {message: "The list can hold up to 600 stocks.", added: false};
       symbolText.value = [...stocks, symbol].join(", ");
-      return symbol + " added.";
+      return {message: symbol + " added.", added: true};
     });
     custom.append(finder, label("NSE stock symbols", symbolText), listControls);
     saved.onchange = () => {
