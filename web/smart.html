@@ -256,7 +256,9 @@ function geometry() {
   const hiV = Math.max(.4, Math.min(8, q(.985))), loV = Math.min(-.4, Math.max(-8, q(.015)));
   const tTop = yScale(hiV), tBot = yScale(loV), lim = Math.max(hiV, -loV);
   const Y = v => T + (tTop - yScale(Math.max(loV, Math.min(hiV, v)))) / (tTop - tBot) * (B - T);
-  const nm = nowMin(), X = m => L + m / nm * (chartR - L);
+  // Replace line 234 in web/smart.html:
+  const maxPathMin = D.stocks.reduce((mx, s) => Math.max(mx, ...(s.path || []).map(pt => pt[0] || 0)), 0);
+  const nm = Math.max(nowMin(), maxPathMin, 1), X = m => L + m / nm * (chartR - L);
   return {W, Hs, L, CH, T, B, chartR, wfL: chartR, wfR: chartR + wfW, tilesL: W - tilesW, tilesW, beadsH, Y, X, lim, hiV, loV, nm};
 }
 
@@ -883,10 +885,13 @@ function tstate(st) {
   if (!st) return "";
   const ok = (b, t) => `<span class="${b ? "up" : "down"}">${b ? "✓" : "✗"} ${t}</span>`;
   const mk = st.mkt_up ? '<span class="up">Market filter ON</span>' : '<span class="down">Market filter OFF (Nifty under 200-DMA): wait</span>';
+  const fmtV = n => n == null ? "–" : n >= 1e7 ? (n / 1e7).toFixed(2) + "Cr" : n >= 1e5 ? (n / 1e5).toFixed(2) + "L" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(n);
+  const volCls = st.passes_1_3x ? "up" : (st.beats_20dma || st.beats_50dma) ? "" : "down";
+  const volHtml = st.today_vol != null ? `<div style="margin-top:4px;font-family:'JetBrains Mono',monospace;font-size:10.5px"><span class="${volCls}"><b>Vol:</b> ${esc(st.vol_signal || "")}</span><br><span class="muted">Today ${fmtV(st.today_vol)} · 20DMA ${fmtV(st.vol_20dma)} (${st.ratio_20dma ?? "–"}x) · 50DMA ${fmtV(st.vol_50dma)} (${st.ratio_50dma ?? "–"}x)</span></div>` : "";
   if (st.state === "FORMING") return `<div class="st forming"><b>SETUP READY · waiting for the trigger</b><div>Buy above <b>₹${st.trigger}</b> (${st.dist_pct}% away) on volume ≥ 1.3× average</div>
-    <div>Stop ₹${st.stop} · Target ₹${st.target}</div>${rrbar(st.trigger, st.stop, st.target)}<div style="margin-top:3px">${mk}</div></div>`;
-  if (st.state === "SIGNAL") return `<div class="st sig"><b>TRIGGERED at the last close · buy at the next open</b><div>~₹${st.p_in} · Stop ₹${st.stop} · Target ₹${st.target}</div>${rrbar(st.p_in, st.stop, st.target)}<div style="margin-top:3px">${mk}</div></div>`;
-  if (st.state === "OPEN") return `<div class="st open"><b>OPEN TRADE</b><div>Entry ₹${st.p_in} · Stop ₹${st.stop} · Target ₹${st.target}</div>${rrbar(st.p_in, st.stop, st.target)}</div>`;
+    <div>Stop ₹${st.stop} · Target ₹${st.target}</div>${rrbar(st.trigger, st.stop, st.target)}${volHtml}<div style="margin-top:3px">${mk}</div></div>`;
+  if (st.state === "SIGNAL") return `<div class="st sig"><b>TRIGGERED at the last close · buy at the next open</b><div>~₹${st.p_in} · Stop ₹${st.stop} · Target ₹${st.target}</div>${rrbar(st.p_in, st.stop, st.target)}${volHtml}<div style="margin-top:3px">${mk}</div></div>`;
+  if (st.state === "OPEN") return `<div class="st open"><b>OPEN TRADE</b><div>Entry ₹${st.p_in} · Stop ₹${st.stop} · Target ₹${st.target}</div>${rrbar(st.p_in, st.stop, st.target)}${volHtml}</div>`;
   return `<div class="st none"><b>No setup right now</b><div class="chk">${ok(st.trend, "Uptrend (200/50/20)")}${ok(st.near_high, `Near 52-week high (${st.from_high}%)`)}${ok(st.tight, "Tight 10-day base")}</div><div>${mk}</div></div>`;
 }
 function tpanel() {

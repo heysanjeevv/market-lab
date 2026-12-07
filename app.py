@@ -552,16 +552,18 @@ def boot():
 
 
 if __name__ == "__main__":
-    boot()
-    host = os.environ.get("HOST", "0.0.0.0")
-    print(f"Market LAB: http://localhost:{PORT}", flush=True)
+  boot()
+  host = os.environ.get("HOST", "0.0.0.0")
+  print(f"Market LAB: http://{host}:{PORT}", flush=True)
 
-    class Server(ThreadingHTTPServer):
-        daemon_threads = True
+  class Server(ThreadingHTTPServer):
+    daemon_threads = True
 
-        def handle_error(self, request, client_address):
-            import sys
-            if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
-                return                      # a browser tab closed or reloaded: nothing to report
-            super().handle_error(request, client_address)
-    Server((host, PORT), Handler).serve_forever()
+    def handle_error(self, request, client_address):
+      import sys
+
+      if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+        return  # a browser tab closed or reloaded: nothing to report
+      super().handle_error(request, client_address)
+
+  Server((host, PORT), Handler).serve_forever()
