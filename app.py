@@ -4,6 +4,7 @@ Run ./run.sh, then open http://localhost:8810.
 
 Two data engines run side by side: sm/ (the Smart Money tape) and sx/ (the Sector Map)."""
 import json
+import os
 import threading
 import time
 import urllib.parse
@@ -15,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from sm import feed as F
+from sm import replay as RP
 from sx import live as L
 from sx import market as M
 from sx import news as N
@@ -24,9 +26,10 @@ from lab import live as LV
 from lab import swing_live as SW
 from lab import research as RS
 from lab.strategies import STRATEGIES
+from lab import angel as AN
 
 ROOT = Path(__file__).resolve().parent
-PORT = 8810
+PORT = int(os.environ.get("MARKETLAB_PORT", "8810"))
 _C = {}
 
 
@@ -385,6 +388,64 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def stream(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+        seq, quiet = -1, 0
+        try:
+            while True:
+                snap = AN.snapshot(seq)
+                if snap:
+                    seq = max(v.get("seq", 0) for v in snap.values())
+                    msg = {k: [v.get("ltp"), v.get("open"), v.get("high"), v.get("low"), v.get("prev"), v.get("vol"), v.get("t")] for k, v in snap.items()}
+                    self.wfile.write(b"data: " + json.dumps(msg).encode() + b"\n\n")
+                    self.wfile.flush()
+                    quiet = 0
+                else:
+                    if seq >= 0 and not AN.HUB:              # the feed was switched off: start again from scratch
+                        seq = -1
+                    quiet += 1
+                    if quiet % 40 == 0:                       # a heartbeat every ~10 s keeps the connection open
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+                time.sleep(0.25)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+
+    def _local(self):
+        """Settings may be changed only by a page served from this computer (stops other websites from
+        posting to it through your browser)."""
+        host = (self.headers.get("Host") or "").split(":")[0]
+        origin = self.headers.get("Origin")
+        ok_host = host in ("localhost", "127.0.0.1")
+        ok_origin = origin is None or urlparse(origin).hostname in ("localhost", "127.0.0.1")
+        return ok_host and ok_origin and self.headers.get("X-Requested-With") == "marketlab"
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if not self._local():
+            return self.send_json({"error": "forbidden"}, 403)
+        try:
+            n = min(int(self.headers.get("Content-Length") or 0), 10000)
+            body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            if u.path == "/api/rt/keys":
+                AN.save_keys(body)
+                return self.send_json({"ok": True, **AN.public_status()})
+            if u.path == "/api/rt/mode":
+                AN.set_mode(body.get("mode"))
+                return self.send_json({"ok": True, **AN.public_status()})
+            if u.path == "/api/rt/forget":
+                AN.forget_keys()
+                return self.send_json({"ok": True, **AN.public_status()})
+        except ValueError as e:
+            return self.send_json({"ok": False, "error": str(e)}, 400)
+        except Exception as e:
+            return self.send_json({"ok": False, "error": f"Something went wrong: {str(e)[:120]}"}, 500)
+        return self.send_json({"error": "not found"}, 404)
+
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
@@ -396,10 +457,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(F.chart(q.get("sym", "NIFTY").upper(), q.get("tf", "5m")))
             if u.path == "/api/sm/quote":
                 return self.send_json(F.quote(q.get("sym", "NIFTY").upper()))
+            # Smart Money replay: any saved past session, minute by minute
+            if u.path == "/api/sm/replay/dates":
+                return self.send_json({"dates": RP.dates()})
+            if u.path == "/api/sm/replay":
+                return self.send_json(RP.frame(q.get("date", ""), int(q.get("m", "375"))))
+            # Live prices: the chosen source and the real-time stream (Angel One mode)
+            if u.path == "/api/rt/status":
+                return self.send_json(AN.public_status())
+            if u.path == "/api/rt/stream":
+                return self.stream()
             # Research note under the stock chart
             if u.path == "/api/research":
                 sym = q.get("sym", "").upper()
-                if not sym or sym in {"NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"}:
+                if not sym or sym in AN.INDEX_TOKENS:
                     return self.send_json({"error": "indices have no company report"})
                 return self.send_json(RS.report(sym, fresh=q.get("fresh") == "1"))
             # Strategy Lab
@@ -452,6 +523,12 @@ def boot():
     threading.Thread(target=LV.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=SW.run, kwargs={"log": log}, daemon=True).start()
 
+    def live_symbols():
+        syms = {p.stem for p in (M.DATA / "bars" / "1d").glob("*.pkl")} | set(U.U.get("list") or {}) | set(F.STATE.get("meta") or {})
+        return sorted(s for s in syms if s not in AN.INDEX_TOKENS and s != "INDIAVIX" and not s.startswith("NIFTY"))[:990]
+    threading.Thread(target=AN.run, args=(live_symbols,), kwargs={"log": log}, daemon=True).start()
+    log("live prices: " + ("your Angel One account (real-time)" if AN.enabled() else "free public data (change it with the Live prices button)"))
+
 
     def slow():
         while True:
@@ -477,4 +554,12 @@ def boot():
 if __name__ == "__main__":
     boot()
     print(f"Market LAB: http://localhost:{PORT}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+
+        def handle_error(self, request, client_address):
+            import sys
+            if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+                return                      # a browser tab closed or reloaded: nothing to report
+            super().handle_error(request, client_address)
+    Server(("127.0.0.1", PORT), Handler).serve_forever()
