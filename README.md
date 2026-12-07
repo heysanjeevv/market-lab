@@ -33,7 +33,9 @@ you look at the market and decide for yourself.
 **Windows**
 1. Click the green **Code** button at the top of this page, then **Download ZIP**
 2. Right-click the ZIP file and choose **Extract All**
-3. Open the extracted folder and double-click **`install.bat`**. The first run takes 10-20 minutes; keep the window open
+3. Open the **extracted** folder (not the ZIP itself) and double-click **`install.bat`**. The first run takes 10-20 minutes; keep the window open
+   - If a blue **"Windows protected your PC"** box appears, click **More info**, then **Run anyway**. It shows for any script downloaded from the internet
+   - If it says Python was not found, install Python from python.org with **"Add python.exe to PATH"** ticked, then run `install.bat` again
 4. When it finishes, double-click **`run.bat`**. The dashboard opens in your browser at **http://localhost:8810**
 
 **Mac**
