@@ -15,7 +15,7 @@ try { if (localStorage.getItem("ml-theme") === "dark") document.documentElement.
 html,body{margin:0;background:#edf0f3}
 .section{display:block}
 .divider{height:1px;background:#d9dee6;margin:8px 22px 6px}
-#disc{position:sticky;top:0;z-index:50;background:#fff7e0;border-bottom:1px solid #f1d58a;color:#6b4e00;font:12px Inter,system-ui,sans-serif;padding:7px 22px;text-align:center}
+#disc{background:#fff7e0;border-bottom:1px solid #f1d58a;color:#6b4e00;font:12px Inter,system-ui,sans-serif;padding:7px 22px;text-align:center}
 #boot{font:13px Inter,system-ui,sans-serif;color:#6b7487;padding:40px;text-align:center}
 /* Dark mode flips the whole page, charts included: invert the lightness, then turn the hues back,
    so green stays green and red stays red. One rule covers every part and every chart. */
@@ -26,10 +26,30 @@ html.dark{filter:invert(.92) hue-rotate(180deg)}
 .fab:hover{border-color:#aab3c2}
 .fab svg{width:16px;height:16px}
 #theme{right:16px}
-#lp{right:150px}
-#lp i{width:8px;height:8px;border-radius:50%;background:#9aa3b2;display:inline-block}
-#lp i.on{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}
-#lp i.warn{background:#d97706}
+/* Live prices source bar: always at the very top, both choices visible */
+#top{position:sticky;top:0;z-index:60}
+#src{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#0f172a;color:#cbd5e1;font:13px Inter,system-ui,sans-serif;padding:9px 22px}
+#src .lbl{font:700 11px Inter,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#93c5fd}
+#src .seg{display:flex;gap:8px;flex-wrap:wrap}
+#src .ch{display:flex;align-items:center;gap:9px;border:1.5px solid #334155;background:transparent;color:#e2e8f0;border-radius:10px;padding:7px 14px;cursor:pointer;font:600 13px Inter,system-ui,sans-serif;text-align:left}
+#src .ch small{display:block;font-weight:500;font-size:11.5px;color:#94a3b8}
+#src .ch:hover{border-color:#64748b}
+#src .ch svg{width:18px;height:18px;flex:none}
+#src .ch.on{background:#fff;border-color:#fff;color:#0f172a;box-shadow:0 0 0 3px rgba(147,197,253,.35)}
+#src .ch.on small{color:#475569}
+#src .ch.api{border-color:#3b82f6;background:rgba(37,99,235,.18)}
+#src .bdg{font:700 10px Inter,system-ui,sans-serif;letter-spacing:.08em;border-radius:5px;padding:2px 6px;margin-left:4px;vertical-align:1px}
+#src .bdg.g{background:#334155;color:#cbd5e1}
+#src .bdg.b{background:#22c55e;color:#052e16}
+#src .ch.api.on{background:#2563eb;border-color:#2563eb;color:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.35)}
+#src .ch.api.on small{color:#dbeafe}
+#src .tick{width:16px;height:16px;border-radius:50%;border:2px solid #64748b;flex:none;display:grid;place-items:center}
+#src .ch.on .tick{border-color:currentColor}
+#src .ch.on .tick::after{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+#src .st{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px}
+#src .st i{width:9px;height:9px;border-radius:50%;background:#f59e0b;display:inline-block}
+#src .st i.on{background:#22c55e;box-shadow:0 0 0 4px rgba(34,197,94,.2)}
+#src .how{border:0;background:none;color:#93c5fd;font:600 12.5px Inter,system-ui,sans-serif;cursor:pointer;text-decoration:underline;padding:0}
 /* Live prices: choose the data source */
 #lpm{position:fixed;inset:0;z-index:200;display:none;align-items:flex-start;justify-content:center;background:rgba(15,20,30,.45);overflow:auto;padding:40px 16px}
 #lpm.on{display:flex}
@@ -72,7 +92,6 @@ html.dark{filter:invert(.92) hue-rotate(180deg)}
 <body>
 <!-- Each part keeps its own styles and code inside its own shadow root, so the two never clash
      and more parts can be added below the same way. -->
-<button class="fab" id="lp" type="button" aria-label="Choose where live prices come from"><i></i><span>Live prices</span></button>
 <button class="fab" id="theme" type="button" aria-label="Switch dark mode"></button>
 <div id="lpm" role="dialog" aria-modal="true" aria-labelledby="lpt">
  <div class="box">
@@ -129,7 +148,17 @@ html.dark{filter:invert(.92) hue-rotate(180deg)}
   </div>
  </div>
 </div>
+<div id="top">
+<div id="src" role="group" aria-label="Where live prices come from">
+ <span class="lbl">Live prices</span>
+ <div class="seg">
+  <button class="ch" id="ch-free" type="button"><span class="tick"></span><span>Free data <span class="bdg g">DELAYED</span><small>Yahoo + NSE · delayed a few seconds to 1 min</small></span></button>
+  <button class="ch api" id="ch-api" type="button"><span class="tick"></span><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Your own Angel One API <span class="bdg b">FASTER</span><small>real-time · tick-by-tick, 4 updates a second</small></span></button>
+ </div>
+ <span class="st"><i id="srcdot"></i><span id="srctxt">Free data</span> · <button class="how" id="srchow" type="button">How it works</button></span>
+</div>
 <div id="disc"><b>Educational software · not investment advice.</b> Everything on this page is computed on your own computer from public data (or your own Angel One feed, if you add it). Patterns and backtests are not recommendations. You are responsible for your own trades.</div>
+</div>
 <div id="boot">Loading the dashboard…</div>
 <div class="section" id="smart-host"></div>
 <div class="divider"></div>
@@ -197,9 +226,10 @@ window.RT = {};
     const angel = s.mode === "angel", live = angel && s.state === "live";
     $("opt-free").classList.toggle("sel", !angel);
     $("opt-angel").classList.toggle("sel", angel);
-    const dot = $("lp").querySelector("i");
-    dot.className = live ? "on" : (angel ? "warn" : "");
-    $("lp").querySelector("span").textContent = angel ? (live ? "Live prices: Angel One" : "Live prices: connecting…") : "Live prices: Free";
+    $("ch-free").classList.toggle("on", !angel);
+    $("ch-api").classList.toggle("on", angel);
+    $("srcdot").className = live ? "on" : "";
+    $("srctxt").textContent = angel ? (live ? `Real-time from your Angel One account · ${s.subscribed.toLocaleString("en-IN")} symbols` : (s.state === "error" ? "Angel One not connected, using free data" : "Connecting to Angel One…")) : "Using free data (delayed)";
     let now;
     if (!angel) now = `Now using: <b>free public data</b> (Yahoo Finance and the NSE website).` + (s.has_keys ? " Your Angel One keys are saved but switched off." : "");
     else if (live) now = `Now using: <b>your Angel One account</b>, real-time · ${s.subscribed.toLocaleString("en-IN")} symbols · ${s.ticks.toLocaleString("en-IN")} ticks received`;
@@ -213,7 +243,17 @@ window.RT = {};
     $("save-keys").textContent = s.has_keys ? "Test & save new keys" : "Test & save";
   }
   async function refresh() { try { draw(await (await fetch("/api/rt/status", {cache: "no-store"})).json()); } catch (e) {} }
-  $("lp").addEventListener("click", () => { m.classList.add("on"); refresh(); });
+  const open = () => { m.classList.add("on"); refresh(); };
+  $("srchow").addEventListener("click", open);
+  $("ch-free").addEventListener("click", async () => {
+    if (S && S.mode === "free") return open();
+    try { draw(await post("/api/rt/mode", {mode: "free"})); } catch (e) { open(); say(e.message, false); }
+  });
+  $("ch-api").addEventListener("click", async () => {
+    if (S && S.has_keys && S.mode !== "angel") { try { draw(await post("/api/rt/mode", {mode: "angel"})); return; } catch (e) {} }
+    open();
+    if (!S || !S.has_keys) setTimeout(() => document.getElementById("k-api").focus(), 50);
+  });
   m.addEventListener("click", e => { if (e.target === m || e.target.hasAttribute("data-close")) m.classList.remove("on"); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") m.classList.remove("on"); });
   $("lpform").addEventListener("submit", async e => {
