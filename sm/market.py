@@ -34,13 +34,19 @@ def holidays():
             return set(d["days"])
     except Exception:
         d = None
+    if time.time() < _HOLI_FAIL[0]:                  # NSE refused recently: don't ask on every clock check
+        return set(d["days"]) if d else set()
     try:
         rows = get_json("https://www.nseindia.com/api/holiday-master?type=trading", 15).get("CM", [])
         days = sorted({datetime.strptime(r["tradingDate"], "%d-%b-%Y").date().isoformat() for r in rows})
         HOLI.write_text(json.dumps({"days": days, "fetched": time.time()}))
         return set(days)
     except Exception:
+        _HOLI_FAIL[0] = time.time() + 3600
         return set(d["days"]) if d else set()
+
+
+_HOLI_FAIL = [0.0]
 
 
 def now_ist():

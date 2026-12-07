@@ -530,7 +530,9 @@ async function load() {
     if (!AT_MIN) nd.stocks.forEach(s => { const p = (PATHS[s.sym] = PATHS[s.sym] || []); if (p.length && p.at(-1)[0] >= m) p[p.length - 1] = [p.at(-1)[0], s.from_open]; else p.push([m, s.from_open]); s.path = p; });
     if (AT_MIN) nd.stocks.forEach(s => { s.path = PATHS[s.sym] || []; });
     D = nd;
-    $("live").innerHTML = (D.market === "open" ? '<span class="dot"></span>LIVE · ' : `MARKET ${esc(D.market).toUpperCase()} · `) + new Date(D.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"}) + (D.errors ? ' <span class="down">· retrying</span>' : "");
+    $("live").innerHTML = (D.market === "open" ? '<span class="dot"></span>LIVE · ' : `MARKET ${esc(D.market).toUpperCase()} · `) + new Date(D.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"}) + (D.errors ? ' <span class="down">· retrying</span>' : "")
+      + (D.universe === "nifty200" ? ' · <span title="NSE refused the F&amp;O list, so this shows the Nifty 200; prices are from Yahoo">Nifty 200 (NSE list unavailable)</span>'
+        : D.universe === "fno-saved" ? ' · <span title="NSE refused today\'s F&amp;O list, so this uses the last one that loaded">saved F&amp;O list</span>' : "");
     if (!document.querySelector("#modal[style*=flex]")) render();
   } catch (e) { $("live").textContent = "server not reachable"; }
 }

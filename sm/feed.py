@@ -55,11 +55,35 @@ def sector_of(sym, industry):
 
 
 STATE = {"stocks": {}, "indices": {}, "meta": {}, "daily": {}, "daily_idx": {}, "industry": {}, "trail": {},
-         "time": None, "errors": 0, "slow_until": 0}
+         "time": None, "errors": 0, "slow_until": 0, "universe": None}
 GOT, LOCK = {}, threading.Lock()
+FNO_CACHE = M.DATA / "fno_list.json"
+N200 = "https://nsearchives.nseindia.com/content/indices/ind_nifty200list.csv"
 
 
-def fno_list():
+def fno_list(log=print):
+    """The F&O list from NSE's market-watch. NSE's API sometimes refuses plain requests (HTTP 403): then the
+    last list that loaded (saved on disk), else the Nifty 200 from NSE's archive, which stays reachable.
+    Prices come from Yahoo either way; only NSE's official open/high/low and value traded are missing."""
+    try:
+        meta = fno_nse()
+        if meta:
+            FNO_CACHE.write_text(json.dumps({s: v["name"] for s, v in meta.items()}))
+            STATE["universe"] = "fno"
+            return meta
+    except Exception as e:
+        log(f"NSE F&O list: {e}; using a fallback list")
+    try:
+        names, src = json.loads(FNO_CACHE.read_text()), "fno-saved"
+    except Exception:
+        b = M.get(N200).decode()
+        names = {r["Symbol"]: r["Company Name"] for r in csv.DictReader(io.StringIO(b)) if r.get("Series", "EQ") == "EQ"}
+        src = "nifty200"
+    STATE["universe"] = src
+    return {s: {"name": n, "ffmc": 0} for s, n in names.items()}
+
+
+def fno_nse():
     q = urllib.parse.quote("SECURITIES IN F&O")
     rows = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol={q}")["data"]["data"]
     return {r["symbol"]: {"name": (r.get("companyName") or r["symbol"]).title(), "open": r.get("open"), "high": r.get("dayHigh"),
@@ -301,7 +325,8 @@ def snapshot(paths=True):
         secs.setdefault(r["sector"], []).append(r)
     sectors = sorted([{"name": k, "pct": round(float(np.mean([r["pct"] for r in v])), 2), "up": sum(r["pct"] > 0 for r in v),
                        "down": sum(r["pct"] < 0 for r in v), "n": len(v)} for k, v in secs.items()], key=lambda s: -s["pct"])
-    return {"time": STATE["time"], "market": M.market_status(), "errors": STATE["errors"], "indices": idx, "stocks": stocks,
+    return {"time": STATE["time"], "market": M.market_status(), "errors": STATE["errors"], "universe": STATE["universe"],
+            "indices": idx, "stocks": stocks,
             "sectors": sectors, "bull": [r["sym"] for r in sorted(stocks, key=lambda r: r.get("rank", 999)) if r.get("side") == "bull"],
             "bear": [r["sym"] for r in sorted(stocks, key=lambda r: r.get("rank", 999)) if r.get("side") == "bear"]}
 
@@ -347,7 +372,11 @@ def run(log=print):
         try:
             today = M.now_ist().date()
             if last["day"] != today:
-                STATE["industry"], STATE["meta"] = industries(), fno_list()
+                try:
+                    STATE["industry"] = industries()
+                except Exception as e:
+                    log(f"NSE industries: {e}")          # sectors show as OTHERS; prices still flow
+                STATE["meta"] = fno_list(log)
                 last.update(day=today, nse=time.time())
                 log(f"{len(STATE['meta'])} F&O stocks; loading daily levels")
                 STATE["daily_idx"] = {}
@@ -359,11 +388,16 @@ def run(log=print):
                 cycle(True, True)                 # show prices before the slow daily levels arrive
                 STATE["daily"] = load_daily(list(STATE["meta"]), log)
             live = M.is_open()
-            if time.time() - last["nse"] >= (60 if live else 1800):
+            # NSE's official open/high/low once a minute; after a refusal, ask again only every 15 minutes
+            if time.time() - last["nse"] >= (1800 if not live else 60 if STATE["universe"] == "fno" else 900):
                 try:
-                    STATE["meta"] = fno_list() or STATE["meta"]
+                    meta = fno_nse()
+                    if meta:
+                        STATE["meta"], STATE["universe"] = meta, "fno"
+                        FNO_CACHE.write_text(json.dumps({s: v["name"] for s, v in meta.items()}))
                 except Exception as e:
-                    log(f"NSE list: {e}")
+                    if STATE["universe"] == "fno":
+                        log(f"NSE list: {e}")
                 last["nse"] = time.time()
             slow = time.time() < STATE["slow_until"]
             every = 12 if live and not slow else 60 if live else 300
