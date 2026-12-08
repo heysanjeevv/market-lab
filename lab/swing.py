@@ -47,6 +47,8 @@ def features(d, nifty):
     f["ll10"] = pd.Series(l).rolling(10).min().values
     f["ll20"] = pd.Series(l).rolling(20).min().values
     f["vavg"] = shift(pd.Series(v).rolling(50).mean().values)
+    f["v20"] = shift(pd.Series(v).rolling(20).mean().values)
+    f["v50"] = shift(pd.Series(v).rolling(50).mean().values)
     m = ema(c, 12) - ema(c, 26)
     f["macd"], f["macds"] = m, ema(m, 9)
     f["st"], f["stl"] = supertrend(h, l, c, rma(tr, 10), 3.0)

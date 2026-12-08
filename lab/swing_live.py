@@ -52,6 +52,37 @@ def setup_state(f):
     base = {"close": round(float(c[i]), 2), "atr_pct": round(float(atr[i] / c[i] * 100), 2), "rs63": round(float(f["rs63"][i]), 1) if np.isfinite(f["rs63"][i]) else None,
             "from_high": round(float((c[i] / f["hh252"][i] - 1) * 100), 1) if np.isfinite(f["hh252"][i]) else None, "trend": trend, "tight": bool(tight), "near_high": bool(near),
             "mkt_up": bool(f["mkt_up"][i])}
+    v = f["v"]
+    cur_v = float(v[i]) if np.isfinite(v[i]) else None
+    v20_val = float(f["v20"][i]) if "v20" in f and np.isfinite(f["v20"][i]) and f["v20"][i] > 0 else None
+    v50_val = float(f["v50"][i]) if "v50" in f and np.isfinite(f["v50"][i]) and f["v50"][i] > 0 else None
+
+    r20 = (cur_v / v20_val) if (cur_v is not None and v20_val) else None
+    r50 = (cur_v / v50_val) if (cur_v is not None and v50_val) else None
+    beats_20 = bool(r20 is not None and cur_v > v20_val)
+    beats_50 = bool(r50 is not None and cur_v > v50_val)
+    passes_1_3x = bool(r50 is not None and r50 >= 1.3)
+
+    if passes_1_3x:
+        vol_signal = f"PASS: {r50:.2f}x 50DMA ({r20:.2f}x 20DMA) >= 1.3x" if r20 else f"PASS: {r50:.2f}x 50DMA >= 1.3x"
+    elif beats_50:
+        vol_signal = f"Above 50DMA ({r50:.2f}x), below 1.3x"
+    elif beats_20:
+        vol_signal = f"Beats 20DMA ({r20:.2f}x), below 50DMA ({r50:.2f}x)" if r50 else f"Beats 20DMA ({r20:.2f}x)"
+    else:
+        vol_signal = f"Below 20DMA ({r20:.2f}x) & 50DMA ({r50:.2f}x)" if (r20 is not None and r50 is not None) else "Volume N/A"
+
+    base.update({
+        "today_vol": int(round(cur_v)) if cur_v is not None else None,
+        "vol_20dma": int(round(v20_val)) if v20_val is not None else None,
+        "vol_50dma": int(round(v50_val)) if v50_val is not None else None,
+        "ratio_20dma": round(r20, 2) if r20 is not None else None,
+        "ratio_50dma": round(r50, 2) if r50 is not None else None,
+        "beats_20dma": beats_20,
+        "beats_50dma": beats_50,
+        "passes_1_3x": passes_1_3x,
+        "vol_signal": vol_signal,
+    })
     if trend and near and tight:
         trig = hh10 + 0.05
         stop = ll10 - 0.3 * atr[i]
