@@ -882,13 +882,16 @@ function renderPick() {
   if (!sel || !info) return;
   if (!PICK || !PICK.list.length) { sel.hidden = true; info.hidden = true; sel.innerHTML = ""; info.innerHTML = ""; return; }
   const f = v => (v > 0 ? "+" : "") + Number(v).toFixed(2);
-  sel.innerHTML = PICK.list.map((r, i) => `<option value="${esc(r.sym)}">${i + 1}. ${esc(r.sym)} · ${f(r.avg)}%</option>`).join("");
-  sel.value = MSYM; sel.hidden = false;
   const i = PICK.list.findIndex(x => x.sym === MSYM), r = PICK.list[i];
-  info.hidden = !r;
+  // a stock opened directly may have too few trades to be ranked: it still gets its own option, so the box shows it
+  const extra = r ? "" : `<option value="${esc(MSYM)}">${esc(MSYM)} · not ranked (under 4 trades)</option>`;
+  sel.innerHTML = extra + PICK.list.map((x, k) => `<option value="${esc(x.sym)}">${k + 1}. ${esc(x.sym)} · ${f(x.avg)}%</option>`).join("");
+  sel.value = MSYM; sel.hidden = false;
   if (r) info.innerHTML = `<div><b>${esc(r.sector)}</b> · rank ${i + 1} of ${PICK.list.length} in ${esc(PICK.strat)}</div>
     <div>${r.n} trades · ${r.win}% won · average ${f(r.avg)}% a trade</div>
     <div>${[r.oos != null ? `since Jul 2024 ${f(r.oos)}% (${r.oos_n} trades)` : "", r.turn != null ? `₹${r.turn} cr a day` : "", r.risk != null ? `typical stop ${r.risk}% below entry` : ""].filter(Boolean).join(" · ")}</div>`;
+  else info.innerHTML = `<div>${esc(MSYM)} is not ranked in ${esc(PICK.strat)}: it has fewer than 4 trades in the backtest. The list above is best to worst.</div>`;
+  info.hidden = false;
 }
 $("mstock").onchange = e => { MSYM = e.target.value; renderPick(); loadChart(); };
 const LAY = {ob: true, fvg: true, structure: true, liquidity: true, vwap: true};
