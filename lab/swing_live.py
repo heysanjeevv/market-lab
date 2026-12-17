@@ -61,12 +61,12 @@ def setup_state(f):
     r50 = (cur_v / v50_val) if (cur_v is not None and v50_val) else None
     beats_20 = bool(r20 is not None and cur_v > v20_val)
     beats_50 = bool(r50 is not None and cur_v > v50_val)
-    passes_1_3x = bool(r50 is not None and r50 >= 1.3)
+    passes_1_3x = bool(r50 is not None and r50 >= S.VOL_VCP)
 
     if passes_1_3x:
-        vol_signal = f"PASS: {r50:.2f}x 50DMA ({r20:.2f}x 20DMA) >= 1.3x" if r20 else f"PASS: {r50:.2f}x 50DMA >= 1.3x"
+        vol_signal = f"PASS: {r50:.2f}x 50DMA ({r20:.2f}x 20DMA) >= {S.VOL_VCP}x" if r20 else f"PASS: {r50:.2f}x 50DMA >= {S.VOL_VCP}x"
     elif beats_50:
-        vol_signal = f"Above 50DMA ({r50:.2f}x), below 1.3x"
+        vol_signal = f"Above 50DMA ({r50:.2f}x), below {S.VOL_VCP}x"
     elif beats_20:
         vol_signal = f"Beats 20DMA ({r20:.2f}x), below 50DMA ({r50:.2f}x)" if r50 else f"Beats 20DMA ({r20:.2f}x)"
     else:
@@ -89,21 +89,18 @@ def setup_state(f):
         r = trig - stop
         return {**base, "state": "FORMING", "trigger": round(trig, 2), "stop": round(float(stop), 2), "target": round(float(trig + 3 * r), 2),
                 "risk_pct": round(float(r / trig * 100), 2), "dist_pct": round(float((trig / c[i] - 1) * 100), 2),
-                "vol_need": round(float(1.3 * f["vavg"][i]), 0) if np.isfinite(f["vavg"][i]) else None}
+                "vol_need": round(float(S.VOL_VCP * f["vavg"][i]), 0) if np.isfinite(f["vavg"][i]) else None}
     return {**base, "state": "NONE"}
 
 
-VOL_NEED = 1.3   # the order rule: volume on the trigger day at least 1.3x its 50-day average
-
-
-def vol_check(f, i):
-    """Volume on bar i against its 50-day average (the same average the signal rule uses), so every
-    card can show whether the order's volume condition is met."""
+def vol_check(f, i, need):
+    """Volume on bar i against its 50-day average, the same average the entry rule uses. need is the
+    strategy's own volume rule (None: the strategy has none, so only the ratio is shown, no pass/fail)."""
     v50 = f["v50"][i] if "v50" in f else np.nan
     if not np.isfinite(v50) or v50 <= 0 or not np.isfinite(f["v"][i]):
-        return {"vol_x": None, "vol_ok": None}
+        return {"vol_x": None, "vol_min": need, "vol_ok": None}
     x = float(f["v"][i] / v50)
-    return {"vol_x": round(x, 2), "vol_ok": bool(x >= VOL_NEED)}
+    return {"vol_x": round(x, 2), "vol_min": need, "vol_ok": None if need is None else bool(x >= need)}
 
 
 def trades_for(sym, strat=None, exit_mode=None, nifty=None):
@@ -118,6 +115,7 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
     sig[:220] = False
     ts = np.asarray(d.index.tz_convert("UTC").tz_localize(None).values.astype("datetime64[s]").astype("int64"))
     out, busy, n = [], -1, f["n"]
+    need = S.VOL_RULE.get(strat)          # this strategy's own volume rule (None: it has none)
     for i in np.nonzero(sig)[0]:
         if i <= busy or not np.isfinite(stop[i]):
             continue
@@ -126,7 +124,7 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
             if r > 0:
                 out.append({"side": 1, "t_in": int(ts[i]) + 86400, "p_in": round(float(e), 2), "stop": round(float(stop[i]), 2),
                             "target": round(float(e + 3 * r), 2) if exit_mode == "rr3_40" else round(float(e + 2 * r), 2) if exit_mode == "rr2_20" else None,
-                            "status": "SIGNAL", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1), **vol_check(f, i)})
+                            "status": "SIGNAL", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1), **vol_check(f, i, need)})
             continue
         ie = i + 1
         e = f["o"][ie]
@@ -143,7 +141,7 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
         out.append({"side": 1, "t_in": int(ts[ie]), "p_in": round(float(e), 2), "stop": round(float(stop[i]), 2),
                     "target": round(float(tgt), 2) if tgt else None, "t_out": int(ts[j]), "p_out": round(float(px), 2),
                     "R": round(float(net * e / r), 2), "pct": round(float(net * 100), 2), "days": int(j - ie + 1),
-                    "status": "OPEN" if live else "CLOSED", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1), **vol_check(f, i)})
+                    "status": "OPEN" if live else "CLOSED", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1), **vol_check(f, i, need)})
     closed = [x for x in out if x["status"] == "CLOSED"]
     rs = [x["R"] for x in closed]
     state = setup_state(f) if strat == CAND["strat"] else None
@@ -180,7 +178,7 @@ def scan(log=print):
     n = nifty.dropna()
     up = bool(n.c.iloc[-1] > n.sma200.iloc[-1])
     STATE["live"] = {"time": int(time.time()), "nifty": round(float(n.c.iloc[-1]), 1), "nifty_200": round(float(n.sma200.iloc[-1]), 1),
-                     "mkt_up": up, "signals": sorted(sig, key=lambda x: -x["rs63"]), "open": sorted(opn, key=lambda x: -x["t_in"]),
+                     "mkt_up": up, "strategy": CAND["strat"], "vol_min": S.VOL_RULE.get(CAND["strat"]), "signals": sorted(sig, key=lambda x: -x["rs63"]), "open": sorted(opn, key=lambda x: -x["t_in"]),
                      "forming": sorted(forming, key=lambda x: x["dist_pct"]), "recent": sorted(recent, key=lambda x: -x["t_in"])}
     log(f"swing scan: {len(forming)} forming, {len(sig)} signals, {len(opn)} open, market {'up' if up else 'down'}")
     return STATE["live"]
