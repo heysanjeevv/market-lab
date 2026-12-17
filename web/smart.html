@@ -104,6 +104,11 @@ button{font:500 11.5px "JetBrains Mono";background:#fff;border:1px solid var(--l
 button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 .mg{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:12px;margin-top:8px}
 /* the Swing Lab picklist: a strategy's stocks, best to worst, on the left of the chart */
+#minfo{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45}
+#minfo .inf{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+#minfo .kind{font:600 10px "JetBrains Mono",monospace;text-transform:uppercase;border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-left:4px;color:var(--muted)}
+#minfo .muted{font-size:11px;margin-top:3px}
+@media (max-width:900px){#minfo .inf{grid-template-columns:1fr}}
 #mbody{display:flex;gap:12px;align-items:flex-start}
 #mbody .mg{flex:1;min-width:0}
 #mpick{flex:0 0 232px;max-height:72vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:8px}
@@ -233,7 +238,14 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 #sm.dark .rp-sw.o{background:rgba(77,124,255,.1)}
 #sm.dark .rp-sb{background:rgba(255,255,255,.06)}
 #sm.dark .rp-t tr[data-s]:hover{background:rgba(255,255,255,.04)}
-#sm.dark .note{color:#5d6576}
+#sm.dark .note{color:#8a93a6}
+/* the trade panel's state boxes, stats tiles and blinking live row were light-only: give them dark versions */
+#sm.dark #tpanel .st.forming{background:rgba(37,99,235,.16);border-color:rgba(77,124,255,.5)}
+#sm.dark #tpanel .st.sig,#sm.dark #tpanel .st.open{background:rgba(34,209,132,.12);border-color:rgba(34,209,132,.42)}
+#sm.dark #tpanel .st.none{background:rgba(255,255,255,.04);border-color:var(--line)}
+#sm.dark #tpanel .ts div{background:rgba(255,255,255,.06);color:var(--muted)}
+#sm.dark #tpanel .ts b{color:var(--ink)}
+#sm.dark #tpanel .tr.live{animation-name:tpulse-d}@keyframes tpulse-d{50%{background:rgba(77,124,255,.2)}}
 /* research note, dark */
 #sm.dark .rp-sec p{color:#d3d9e4}
 #sm.dark .rp-tags span,#sm.dark .rp-kv>div{background:rgba(255,255,255,.05);color:#aab3c2}#sm.dark .rp-tags span.b{background:rgba(77,124,255,.18);color:#8fb0ff}#sm.dark .rp-tags em{color:#5d6576}
@@ -278,6 +290,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 <div id="modal"><div class="box" id="mbox">
   <div class="mh"><div><h2 id="mname"></h2><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><button id="mx">✕</button></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
+  <div id="minfo" hidden></div>
   <div id="mbody"><aside id="mpick" hidden></aside>
   <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div></div>
   <div class="note">Scroll or pinch to zoom · drag to move · switch each layer above · the last candle updates live every 3 seconds.</div>
@@ -886,7 +899,45 @@ function renderPick() {
   const on = el.querySelector(".pk-r.on"); if (on) on.scrollIntoView({block: "nearest"});
 }
 const LAY = {ob: true, fvg: true, structure: true, liquidity: true, vwap: true};
-function openChart(sym) { PICK = null; renderPick(); MSYM = sym; MTF = isIdx(sym) ? "5m" : "1d"; $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); }
+// The strategy and exit the two dropdowns show, resolved the way the server resolves them ('candidate' = the Lab's system)
+let INFO = null;
+const PICK_CACHE = {};
+async function loadInfo() {
+  if (!INFO) { try { INFO = await (await fetch("/api/lab/info")).json(); } catch (e) { INFO = {strategies: {}, exits: {}, candidate: {}}; } }
+  return INFO;
+}
+function resolvedPick() {
+  const cand = (INFO && INFO.candidate) || {};
+  const strat = TSTRAT === "candidate" ? cand.strat : TSTRAT;
+  return {strat, exit: TEXIT || (strat === cand.strat ? cand.exit : "trail3")};
+}
+// The picklist ranks the stocks of the strategy and exit chosen in the dropdowns; index charts have none
+async function refreshPick() {
+  if (!MSYM || isIdx(MSYM)) { PICK = null; renderPick(); renderInfo(); return; }
+  await loadInfo();
+  const {strat, exit} = resolvedPick(), key = strat + "|" + exit;
+  if (!PICK_CACHE[key]) {
+    try { PICK_CACHE[key] = await (await fetch(`/api/lab/stocks?strat=${encodeURIComponent(strat)}&exit=${encodeURIComponent(exit)}`)).json(); } catch (e) { PICK_CACHE[key] = {stocks: []}; }
+  }
+  if (key !== resolvedPick().strat + "|" + resolvedPick().exit) return;          // the dropdown changed while this loaded
+  const d = PICK_CACHE[key];
+  PICK = d.stocks && d.stocks.length ? {strat: d.strat, exit_name: d.exit_name, list: d.stocks} : null;
+  renderPick(); renderInfo();
+}
+// What the chosen strategy and exit mean, in plain words (lab/swing_info.py)
+function renderInfo() {
+  const el = $("minfo"); if (!el) return;
+  if (!INFO || !MSYM || isIdx(MSYM)) { el.hidden = true; el.innerHTML = ""; return; }
+  const {strat, exit} = resolvedPick(), s = INFO.strategies[strat] || {}, x = INFO.exits[exit] || {};
+  const vr = (INFO.volume_rule || {})[strat];
+  el.hidden = false;
+  el.innerHTML = `<div class="inf">
+    <div><b>${esc(strat)}</b> <span class="kind">${esc(s.kind || "")}</span><div>${esc(s.idea || "No description yet.")}</div>
+      <div class="muted">${esc(s.stop || "")}</div>
+      <div class="muted">${vr != null ? `Volume rule: the trigger day trades at least ${vr}× its 50-day average.` : "Volume rule: none. The volume ratio is shown for information only."}</div></div>
+    <div><b>Exit: ${esc(x.name || exit)}</b><div>${esc(x.what || "")}</div><div class="muted">${esc(INFO.stop_note || "")}</div></div></div>`;
+}
+function openChart(sym) { MSYM = sym; MTF = isIdx(sym) ? "5m" : "1d"; $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); refreshPick(); }
 function closeChart() { $("modal").style.display = "none"; clearInterval(MQ); render(); }
 $("mx").onclick = closeChart; $("modal").onclick = e => { if (e.target.id === "modal") closeChart(); };
 addEventListener("keydown", e => { if (e.key === "Escape") closeChart(); });
@@ -1024,8 +1075,8 @@ function tsel(idx) {
     .map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
   $("tstrat").value = TSTRAT; $("texit").value = TEXIT;
 }
-$("tstrat").onchange = e => { TSTRAT = e.target.value; tload(); };
-$("texit").onchange = e => { TEXIT = e.target.value; tload(); };
+$("tstrat").onchange = e => { TSTRAT = e.target.value; tload(); refreshPick(); };
+$("texit").onchange = e => { TEXIT = e.target.value; tload(); refreshPick(); };
 setInterval(() => { if ($("modal").style.display === "flex") tload(); }, 60000);
 function tmarks() {
   if (!MS || !MD) return;
@@ -1219,7 +1270,10 @@ function rdraw() {
   el.querySelectorAll(".rp-t tr[data-s]").forEach(tr => tr.onclick = () => { MSYM = tr.dataset.s; typeof loadChart === "function" ? loadChart() : mload(); });
 }
 
-window.labShow = (sym, strat, tf, opt = {}) => { TSTRAT = strat || "candidate"; TEXIT = opt.exit || ""; PICK = opt.pick || null; MSYM = sym; renderPick(); LAY.trades = true; MTF = tf || (isIdx(sym) ? "5m" : "1d"); $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); };
+window.labShow = (sym, strat, tf, opt = {}) => { TSTRAT = strat || "candidate"; TEXIT = opt.exit || ""; MSYM = sym;
+  // from a leaderboard row: the strategy's ranking is already known, and the best stock opens first (the caller passes it)
+  if (opt.pick && TEXIT) PICK_CACHE[TSTRAT + "|" + TEXIT] = {strat: opt.pick.strat, exit_name: opt.pick.exit_name, stocks: opt.pick.list};
+  LAY.trades = true; MTF = tf || (isIdx(sym) ? "5m" : "1d"); $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); refreshPick(); };
 window.openChart = openChart;     // tiles and cards call it from their HTML
 
 </script>

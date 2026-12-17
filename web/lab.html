@@ -142,6 +142,12 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
     <div class="note" id="pkmsg"></div>
   </div>
 
+  <div class="sec">WHICH EXIT WORKS FOR WHICH STRATEGY <small>average net return per trade, every strategy against every exit, from the same backtest</small></div>
+  <div class="card tw" style="margin-top:10px">
+    <table class="lb" id="xmat"></table>
+    <div class="note" id="xnote"></div>
+  </div>
+
   <div class="find" id="swrob"></div>
   <div class="note" id="foot"></div>
 </main>
@@ -168,7 +174,7 @@ async function load() {
   $("why").innerHTML = `<b>Why the line goes flat:</b> those are cash periods, not missing data. When Nifty closes under its 200-day average the system stops buying and lets open trades finish, so the account sits in cash (grey bands: ${off} of ${c.regime.length} days, whenever Nifty was under its 200-day average). `
     + `The ${c.skipped.n} VCP breakouts it skipped in those periods averaged only ${sg(c.skipped.avg)}% each after costs, ${c.nofilter ? `while the filter changed the worst drawdown from ${c.nofilter["maxDD%"]}% (no filter) to ${m["maxDD%"]}%` : `with a worst drawdown of ${m["maxDD%"]}%`}. *2022 = Nov–Dec only.`;
   SWC = {lines: [c.curve, c.curve_ew, c.curve_nifty], regime: c.regime, t0: performance.now()};
-  profile(); board(); robust(); radar();
+  profile(); board(); robust(); radar(); matrix();
   $("foot").textContent = `Research built ${SWD.built.replace("T", " ")} · Yahoo daily bars (5 years), NSE's Nifty 500 and F&O lists · entry at the next day's open, stop checked before target, gaps through the stop fill at the open · ₹10 lakh, 10 slots of 10% · a research tool, not investment advice.`;
 }
 
@@ -223,6 +229,24 @@ async function openStrategy(strat, exit) {
   const list = d.stocks || [];
   if (!list.length) { if (msg) msg.textContent = d.error || `${strat} has no stock with 4+ trades to show.`; return; }
   window.labShow && window.labShow(list[0].sym, strat, "1d", {exit, pick: {strat, exit_name: d.exit_name, list}});
+}
+
+// every strategy against every exit: which sell rule did best for each buy rule (lab/swing_live.py exit_matrix)
+async function matrix() {
+  let M, I;
+  try { [M, I] = await Promise.all([fetch("/api/lab/matrix").then(r => r.json()), fetch("/api/lab/info").then(r => r.json())]); } catch (e) { return; }
+  if (!M.rows || !I.exits) return;
+  const cell = (r, x) => {
+    const c = r.cells[x]; if (!c) return "<td>–</td>";
+    const best = x === r.best, tip = `${c.n} trades · ${c.win}% won${c.oos != null ? " · since Jul 2024 " + sg(c.oos) + "%" : ""}`;
+    return `<td class="${c.avg >= 0 ? "up" : "down"}" title="${esc(tip)}" style="${best ? "font-weight:800;background:#e8f6ee;" : ""}">${sg(c.avg)}%<small class="muted" style="font-size:9.5px"> ${c.n}</small></td>`;
+  };
+  $("xmat").innerHTML = `<thead><tr><th>Strategy</th>${M.exits.map(x => `<th title="${esc((I.exits[x] || {}).what || "")}">${esc(M.exit_names[x])}</th>`).join("")}</tr></thead><tbody>`
+    + M.rows.map(r => `<tr data-s="${esc(r.strat)}" data-x="${esc(r.best || "")}"><td>${esc(r.strat)}</td>${M.exits.map(x => cell(r, x)).join("")}</tr>`).join("") + "</tbody>";
+  $("xmat").querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => openStrategy(tr.dataset.s, tr.dataset.x));
+  $("xnote").innerHTML = `<b>Bold green</b> = the exit with the best average among ${M.min_n}+ trades. The small grey number = trades. Click a row to open that strategy's best stock.<br>`
+    + M.exits.map(x => `<b>${esc(M.exit_names[x])}</b>: ${esc((I.exits[x] || {}).what || "")}`).join("<br>")
+    + `<br><b>Caution:</b> this ranks by average return only. The leaderboard ranks against the equal-weight universe, so its best exit can differ. Cells with few trades are noisy.`;
 }
 
 function profile() {

@@ -260,9 +260,20 @@ def _trades():
     return _TR["df"]
 
 
+def resolve(strat, exit_mode):
+    """The chart's own defaults: 'candidate' is the Lab's system, and an empty exit means that strategy's default
+    (the same rule trades_for uses)."""
+    if strat in (None, "", "candidate"):
+        strat = CAND["strat"]
+    if exit_mode not in S.EXITS:
+        exit_mode = CAND["exit"] if strat == CAND["strat"] else "trail3"
+    return strat, exit_mode
+
+
 def stock_ranking(strat, exit_mode, min_n=4):
     """Every stock the strategy traded in the backtest, best to worst by average net return per trade,
     with the numbers behind the ranking so the reader can judge it."""
+    strat, exit_mode = resolve(strat, exit_mode)
     t = _trades()
     v = t[(t.strat == strat) & (t.exit == exit_mode)].copy()
     if v.empty:
@@ -290,6 +301,28 @@ def stock_ranking(strat, exit_mode, min_n=4):
                     "oos_n": o_n, "oos": round(o_avg, 2) if o_avg is not None else None, "risk": round(float(r.risk), 1) if np.isfinite(r.risk) else None,
                     "rs": round(float(r.rs), 1) if np.isfinite(r.rs) else None, "turn": round(float(r.turn), 1) if np.isfinite(r.turn) else None, "why": why})
     return {"strat": strat, "exit": exit_mode, "exit_name": EXIT_NAMES.get(exit_mode, exit_mode), "stocks": out}
+
+
+def exit_matrix(min_n=30):
+    """Every strategy against every exit, from the same backtest trades: how many trades, the average net return
+    per trade, the win rate and the result since July 2024. 'best' is the exit with the highest average among
+    those with at least min_n trades (it can differ from the leaderboard, which ranks against the universe)."""
+    t = _trades()
+    g = t.groupby(["strat", "exit"]).agg(n=("net", "size"), avg=("net", "mean"), win=("net", lambda x: (x > 0).mean() * 100))
+    oos = t[pd.to_datetime(t.d_in) >= pd.Timestamp("2024-07-01")].groupby(["strat", "exit"]).net.agg(["size", "mean"])
+    rows = []
+    for strat in S.STRATS:
+        cells = {}
+        for ex in S.EXITS:
+            if (strat, ex) not in g.index:
+                continue
+            r = g.loc[(strat, ex)]
+            o = oos.loc[(strat, ex)] if (strat, ex) in oos.index and oos.loc[(strat, ex), "size"] >= 5 else None
+            cells[ex] = {"n": int(r.n), "avg": round(float(r.avg), 2), "win": round(float(r.win), 1),
+                         "oos": round(float(o["mean"]), 2) if o is not None else None}
+        ok = {ex: c for ex, c in cells.items() if c["n"] >= min_n}
+        rows.append({"strat": strat, "best": max(ok, key=lambda ex: ok[ex]["avg"]) if ok else None, "cells": cells})
+    return {"exits": S.EXITS, "exit_names": EXIT_NAMES, "min_n": min_n, "rows": rows}
 
 
 def summary():
