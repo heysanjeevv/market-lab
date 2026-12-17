@@ -103,28 +103,21 @@ header button#themebtn{display:inline-flex;align-items:center;gap:6px}
 button{font:500 11.5px "JetBrains Mono";background:#fff;border:1px solid var(--line);border-radius:5px;padding:3px 9px;cursor:pointer;color:var(--ink)}
 button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 .mg{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:12px;margin-top:8px}
-/* the Swing Lab picklist: a strategy's stocks, best to worst, on the left of the chart */
 #minfo{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45}
 #minfo .inf{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 #minfo .kind{font:600 10px "JetBrains Mono",monospace;text-transform:uppercase;border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-left:4px;color:var(--muted)}
 #minfo .muted{font-size:11px;margin-top:3px}
 @media (max-width:900px){#minfo .inf{grid-template-columns:1fr}}
 #mbody{display:flex;gap:12px;align-items:flex-start}
+/* header: the stock's details beside its name; the stock dropdown at the top right */
+.mh .mtitle{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;min-width:0}
+.mh .mright{display:flex;gap:8px;align-items:center;flex:none}
+#mstock{font:600 12px Inter,system-ui,sans-serif;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);max-width:250px}
+#sm.dark #mstock{background:#0a0c11;color:var(--ink);border-color:var(--line)}
+#mpinfo{font-size:11.5px;color:var(--muted);line-height:1.45;max-width:520px;padding-top:4px}
+#mpinfo b{color:var(--ink)}
 #mbody .mg{flex:1;min-width:0}
-#mpick{flex:0 0 232px;max-height:72vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:8px}
-#mpick .pk-h{padding:4px 4px 8px;border-bottom:1px solid var(--line);margin-bottom:4px;font-size:12px}
-#mpick .pk-h b{font-size:13px}
-#mbody #mpick button.pk-r{display:grid;grid-template-columns:24px 1fr auto;gap:1px 6px;width:100%;text-align:left;border:1px solid transparent;background:transparent;color:inherit;border-radius:8px;padding:6px 7px;margin:0 0 3px;cursor:pointer;font:inherit;box-shadow:none;white-space:normal;min-height:0;height:auto;line-height:1.35}
-#mbody #mpick button.pk-r:hover{background:rgba(37,99,235,.08)}
-#mbody #mpick button.pk-r.on{background:rgba(37,99,235,.18);border-color:#3b82f6;color:inherit}
-#mpick .pk-n{grid-row:span 4;font:700 11px "JetBrains Mono",monospace;color:var(--muted);padding-top:2px}
-#mpick .pk-t b{font-size:12.5px}
-#mpick .pk-t small{display:block;color:var(--muted);font-size:10.5px}
-#mpick .pk-v{font:700 12px "JetBrains Mono",monospace;text-align:right}
-#mpick .pk-m{grid-column:2/-1;font-size:10.5px;color:var(--muted);font-family:"JetBrains Mono",monospace}
-#mpick .pk-why{grid-column:2/-1;font-size:10.5px;color:var(--muted);line-height:1.35}
-@media (max-width:900px){#mbody{flex-direction:column}#mpick{flex:none;width:100%;max-height:200px}}
-#mcw{position:relative;height:460px;border:1px solid var(--line)}#mc{position:absolute;inset:0}#mo{position:absolute;inset:0;pointer-events:none;z-index:3}
+#mbody #mbody #mbody @media (max-width:900px){#mbody{flex-direction:column}#mcw{position:relative;height:460px;border:1px solid var(--line)}#mc{position:absolute;inset:0}#mo{position:absolute;inset:0;pointer-events:none;z-index:3}
 .lv h4{margin:10px 0 3px;font-size:10px;color:var(--muted);letter-spacing:.8px}
 .lv div{font-size:11.5px;margin:1px 0}
 .evs{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}.evs span{font-size:10.5px;border:1px solid var(--line);border-left:3px solid var(--blue);padding:1px 6px}
@@ -288,10 +281,10 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 </main>
 <div id="tip"></div>
 <div id="modal"><div class="box" id="mbox">
-  <div class="mh"><div><h2 id="mname"></h2><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><button id="mx">✕</button></div>
+  <div class="mh"><div class="mtitle"><div><h2 id="mname"></h2><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><div id="mpinfo" hidden></div></div><div class="mright"><select id="mstock" title="Stocks of this strategy, best to worst" hidden></select><button id="mx">✕</button></div></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
   <div id="minfo" hidden></div>
-  <div id="mbody"><aside id="mpick" hidden></aside>
+  <div id="mbody">
   <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div></div>
   <div class="note">Scroll or pinch to zoom · drag to move · switch each layer above · the last candle updates live every 3 seconds.</div>
 </div></div>
@@ -885,19 +878,19 @@ let MC, MS, MV, MD = null, MTF = "5m", MSYM = null, MQ = null;
 // The picklist from Swing Lab: {strat, exit_name, list} while the chart was opened from a leaderboard row; null otherwise
 let PICK = null;
 function renderPick() {
-  const el = $("mpick"); if (!el) return;
-  if (!PICK) { el.hidden = true; el.innerHTML = ""; return; }
+  const sel = $("mstock"), info = $("mpinfo");
+  if (!sel || !info) return;
+  if (!PICK || !PICK.list.length) { sel.hidden = true; info.hidden = true; sel.innerHTML = ""; info.innerHTML = ""; return; }
   const f = v => (v > 0 ? "+" : "") + Number(v).toFixed(2);
-  el.hidden = false;
-  el.innerHTML = `<div class="pk-h"><b>${esc(PICK.strat)}</b><div class="muted">${esc(PICK.exit_name)} · ${PICK.list.length} stocks, best to worst by average net per trade</div></div>` +
-    PICK.list.map((r, i) => `<button class="pk-r${r.sym === MSYM ? " on" : ""}" data-s="${esc(r.sym)}" type="button">
-      <span class="pk-n">${i + 1}</span><span class="pk-t"><b>${esc(r.sym)}</b><small>${esc(r.sector)}</small></span>
-      <span class="pk-v ${r.avg >= 0 ? "up" : "down"}">${f(r.avg)}%</span>
-      <span class="pk-m">${r.n} trades · ${r.win}% won${r.oos != null ? ` · since Jul 2024 ${f(r.oos)}%` : ""}</span>
-      <span class="pk-why">${r.why.map(esc).join(" · ")}</span></button>`).join("");
-  el.querySelectorAll(".pk-r").forEach(b => b.onclick = () => { MSYM = b.dataset.s; renderPick(); loadChart(); });
-  const on = el.querySelector(".pk-r.on"); if (on) on.scrollIntoView({block: "nearest"});
+  sel.innerHTML = PICK.list.map((r, i) => `<option value="${esc(r.sym)}">${i + 1}. ${esc(r.sym)} · ${f(r.avg)}%</option>`).join("");
+  sel.value = MSYM; sel.hidden = false;
+  const i = PICK.list.findIndex(x => x.sym === MSYM), r = PICK.list[i];
+  info.hidden = !r;
+  if (r) info.innerHTML = `<div><b>${esc(r.sector)}</b> · rank ${i + 1} of ${PICK.list.length} in ${esc(PICK.strat)}</div>
+    <div>${r.n} trades · ${r.win}% won · average ${f(r.avg)}% a trade</div>
+    <div>${r.oos != null ? `since Jul 2024 ${f(r.oos)}% (${r.oos_n} trades) · ` : ""}${r.turn != null ? `₹${r.turn} cr a day · ` : ""}${r.risk != null ? `typical stop ${r.risk}% below entry` : ""}</div>`;
 }
+$("mstock").onchange = e => { MSYM = e.target.value; renderPick(); loadChart(); };
 const LAY = {ob: true, fvg: true, structure: true, liquidity: true, vwap: true};
 // The strategy and exit the two dropdowns show, resolved the way the server resolves them ('candidate' = the Lab's system)
 let INFO = null;
