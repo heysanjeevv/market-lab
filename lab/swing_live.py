@@ -248,6 +248,50 @@ def stock_profile(t):
     return out, best
 
 
+_TR = {"mt": None, "df": None}
+
+
+def _trades():
+    """The backtest's trades, read once and again only when the file changes."""
+    p = B.ROOT.parent / "swing_trades.pkl"
+    mt = p.stat().st_mtime
+    if _TR["mt"] != mt:
+        _TR.update(mt=mt, df=pd.read_pickle(p))
+    return _TR["df"]
+
+
+def stock_ranking(strat, exit_mode, min_n=4):
+    """Every stock the strategy traded in the backtest, best to worst by average net return per trade,
+    with the numbers behind the ranking so the reader can judge it."""
+    t = _trades()
+    v = t[(t.strat == strat) & (t.exit == exit_mode)].copy()
+    if v.empty:
+        return {"strat": strat, "exit": exit_mode, "exit_name": EXIT_NAMES.get(exit_mode, exit_mode), "stocks": []}
+    try:
+        cls = json.loads((M.DATA / "classification.json").read_text())
+    except Exception:
+        cls = {}
+    g = v.groupby("sym").agg(n=("net", "size"), avg=("net", "mean"), win=("net", lambda x: (x > 0).mean() * 100),
+                             risk=("risk", "median"), rs=("rs63", "median"), turn=("val_cr", "median"))
+    oos = v[pd.to_datetime(v.d_in) >= pd.Timestamp("2024-07-01")].groupby("sym").net.agg(["size", "mean"])
+    g = g[g.n >= min_n].sort_values("avg", ascending=False)
+    out = []
+    for sym, r in g.iterrows():
+        o_n, o_avg = (int(oos.loc[sym, "size"]), float(oos.loc[sym, "mean"])) if sym in oos.index else (0, None)
+        sector = (cls.get(sym) or {}).get("sector") or "Other"
+        why = []                                  # the reasons behind the rank; the numbers are on the row itself
+        if o_n >= 2:
+            why.append(f"since Jul 2024: {'ahead' if o_avg > 0 else 'behind'} the {o_n} trades")
+        if np.isfinite(r.turn):
+            why.append(f"₹{r.turn:.0f} cr traded a day")
+        if np.isfinite(r.risk):
+            why.append(f"typical stop {r.risk:.1f}% below entry")
+        out.append({"sym": sym, "sector": sector, "n": int(r.n), "avg": round(float(r.avg), 2), "win": round(float(r.win), 1),
+                    "oos_n": o_n, "oos": round(o_avg, 2) if o_avg is not None else None, "risk": round(float(r.risk), 1) if np.isfinite(r.risk) else None,
+                    "rs": round(float(r.rs), 1) if np.isfinite(r.rs) else None, "turn": round(float(r.turn), 1) if np.isfinite(r.turn) else None, "why": why})
+    return {"strat": strat, "exit": exit_mode, "exit_name": EXIT_NAMES.get(exit_mode, exit_mode), "stocks": out}
+
+
 def summary():
     try:
         s = json.loads(OUT.read_text())
