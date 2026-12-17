@@ -10,6 +10,8 @@
 <script>
 // Dark mode: remembered per browser; applied before the first paint so the page never flashes white.
 try { if (localStorage.getItem("ml-theme") !== "light") document.documentElement.classList.add("dark"); } catch (e) {}   // dark unless the user chose light
+// Layout: the classic stacked page, or the tab view (?view=tabs, or chosen with the button at the bottom left)
+try { if ((new URLSearchParams(location.search).get("view") || localStorage.getItem("ml-view")) === "tabs") document.documentElement.classList.add("tabs"); } catch (e) {}
 </script>
 <style>
 html,body{margin:0;background:#edf0f3}
@@ -22,7 +24,7 @@ html,body{margin:0;background:#edf0f3}
 html.dark,html.dark body{background:#000}
 html.dark .divider{background:rgba(255,255,255,.08)}
 /* Smart Money draws its own true dark theme (black, glow); the other parts still use the inverted look */
-html.dark body>*:not(#smart-host):not(.divider):not(#top):not(#lpm){filter:invert(1) hue-rotate(180deg)}
+html.dark body>*:not(#smart-host):not(.divider):not(#top):not(#lpm):not(#tabs){filter:invert(1) hue-rotate(180deg)}
 /* pure black page in dark mode: the inverted parts get a white base, which turns black */
 html.dark .section:not(#smart-host){background:#fff}
 html.dark #src{background:#000;border-bottom:1px solid rgba(255,255,255,.08)}
@@ -128,12 +130,38 @@ html.dark #lpm{--bg:#0a0c10;--bg2:#11141b;--ln:rgba(255,255,255,.1);--tx:#e8ebf1
 @media (max-width:820px){#lpm{padding:0}#lpm .box{height:100%;border-radius:0}#lpm .cols{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   #lpm .list{display:flex;gap:6px;border-right:0;border-bottom:1px solid var(--ln);padding:8px}#lpm .it{width:auto;flex:none}#lpm .it small,#lpm .it .tk,#lpm .sep{display:none}
   #lpm .det{padding:18px}#lpm .facts{grid-template-columns:1fr}#lpm .now{display:none}#lpm .hd h2{flex:1}}
+/* Tab view: three summary cards stay at the top; the chosen section fills the page below.
+   The classic view never shows these rules. */
+#ui{left:16px}
+#tabs{position:sticky;top:0;z-index:70;display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;background:#edf0f3;border-bottom:1px solid #d9dee6;padding:12px 22px;font:13px Inter,system-ui,sans-serif;color:#141a26}
+html.tabs #tabs{display:grid}
+html.tabs .divider{display:none}
+html.tabs .section{display:none}
+html.tabs .section.act{display:block}
+.tab{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;min-width:0;background:#fff;color:inherit;border:1.5px solid #d9dee6;border-radius:12px;padding:11px 14px 12px;cursor:pointer;font:inherit;transition:border-color .2s,box-shadow .2s,transform .2s}
+.tab:hover{transform:translateY(-1px);border-color:#aab3c2}
+.tab.on{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.18)}
+.tab:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
+.tab .tg{font:700 10.5px Inter,system-ui,sans-serif;letter-spacing:.9px;text-transform:uppercase;color:#6b7385}
+.tab .nm{font:700 21px "Barlow Condensed",system-ui,sans-serif;letter-spacing:.4px}
+.tab .l1{font:600 13px "JetBrains Mono",ui-monospace,monospace;max-width:100%}
+.tab .l2{font:500 11.5px "JetBrains Mono",ui-monospace,monospace;color:#5b6477;max-width:100%}
+.tab .ds{font-size:11.5px;line-height:1.4;color:#5b6477;margin-top:2px}
+.tab .l1.up,.tab .l2.up{color:#17603a}.tab .l1.down,.tab .l2.down{color:#9b1c2e}
+html.dark #tabs{background:#000;border-bottom-color:rgba(255,255,255,.08);color:#e5e7eb}
+html.dark .tab{background:#0b0d12;border-color:rgba(255,255,255,.1);color:#e5e7eb}
+html.dark .tab:hover{border-color:rgba(255,255,255,.28)}
+html.dark .tab.on{border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.25)}
+html.dark .tab .tg,html.dark .tab .l2,html.dark .tab .ds{color:#98a1b3}
+html.dark .tab .l1.up,html.dark .tab .l2.up{color:#6ee7a0}html.dark .tab .l1.down,html.dark .tab .l2.down{color:#fda4af}
+@media (max-width:820px){html.tabs #tabs{grid-template-columns:1fr;padding:8px 12px;gap:8px}}
 </style>
 </head>
 <body>
 <!-- Each part keeps its own styles and code inside its own shadow root, so the two never clash
      and more parts can be added below the same way. -->
 <button class="fab" id="theme" type="button" aria-label="Switch dark mode"></button>
+<button class="fab" id="ui" type="button"></button>
 <div id="lpm" role="dialog" aria-modal="true" aria-labelledby="lpt">
  <div class="box">
   <div class="hd"><h2 id="lpt">Live prices</h2><div class="now" id="lpnow">Checking…</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
@@ -153,6 +181,23 @@ html.dark #lpm{--bg:#0a0c10;--bg2:#11141b;--ln:rgba(255,255,255,.1);--tx:#e8ebf1
 </div>
 <div id="disc"><b>Educational software · not investment advice.</b> Everything on this page is computed on your own computer from public data (or your own broker's feed, if you connect it). Patterns and backtests are not recommendations. You are responsible for your own trades.</div>
 </div>
+<nav id="tabs" role="tablist" aria-label="Sections">
+  <button class="tab" role="tab" type="button" data-tab="smart" aria-selected="false">
+    <span class="tg">Live · every stock</span><span class="nm">Smart Money</span>
+    <span class="l1" id="t-smart-1">Loading…</span><span class="l2" id="t-smart-2"></span>
+    <span class="ds">Every F&amp;O stock and the three indices since the open: who is leading, who is lagging.</span>
+  </button>
+  <button class="tab" role="tab" type="button" data-tab="sector" aria-selected="false">
+    <span class="tg">Sectors · today</span><span class="nm">Sector Map</span>
+    <span class="l1" id="t-sector-1">Loading…</span><span class="l2" id="t-sector-2"></span>
+    <span class="ds">Which of the 20 sectors are beating Nifty, and the stocks inside each one.</span>
+  </button>
+  <button class="tab" role="tab" type="button" data-tab="lab" aria-selected="false">
+    <span class="tg">Setups · backtest</span><span class="nm">Strategy Lab</span>
+    <span class="l1" id="t-lab-1">Loading…</span><span class="l2" id="t-lab-2"></span>
+    <span class="ds">Stocks ready to break out, triggered buys and open trades, each with its price and volume checks.</span>
+  </button>
+</nav>
 <div id="boot">Loading the dashboard…</div>
 <div class="section" id="smart-host"></div>
 <div class="divider"></div>
@@ -331,11 +376,61 @@ window.RT = {};
   setInterval(() => { if (m.classList.contains("on") || (S && S.mode !== "free" && S.state !== "live")) refresh(); }, 3000);
   setInterval(refresh, 30000);
 })();
+// ---------- Two layouts. Classic (default): the three sections stacked. Tabs: summary cards on top, one section below.
+// In tabs, each section is mounted the first time it is shown, and the last choice is remembered in this browser. ----------
 (async () => {
-  await mount("smart-host", "/smart.html");
-  document.getElementById("boot").remove();
-  await mount("sector-host", "/sector.html");
-  await mount("lab-host", "/lab.html");
+  const TABS = {smart: ["smart-host", "/smart.html"], sector: ["sector-host", "/sector.html"], lab: ["lab-host", "/lab.html"]};
+  const ui = document.getElementById("ui"), tabView = document.documentElement.classList.contains("tabs");
+  ui.textContent = tabView ? "Classic view" : "Tab view";
+  ui.addEventListener("click", () => { try { localStorage.setItem("ml-view", tabView ? "classic" : "tabs"); } catch (e) {} location.href = "/"; });
+  if (!tabView) {
+    await mount("smart-host", "/smart.html");
+    document.getElementById("boot").remove();
+    await mount("sector-host", "/sector.html");
+    await mount("lab-host", "/lab.html");
+    return;
+  }
+  // the three summary cards: the headline numbers of each section, refreshed every 20 seconds
+  const pc = v => v == null ? "–" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+  const cl = v => v == null ? "" : v > 0 ? "up" : v < 0 ? "down" : "";
+  const tx = (id, t, cls) => { const e = document.getElementById(id); if (e) { e.textContent = t; e.className = cls; } };
+  const get = async u => { try { return await (await fetch(u, {cache: "no-store"})).json(); } catch (e) { return null; } };
+  async function cards() {
+    const [sm, hz, lab] = await Promise.all([get("/api/sm/live?paths=0"), get("/api/horizon?range=today"), get("/api/lab/swing")]);
+    const st = sm && sm.stocks || [];
+    if (st.length) {
+      const n = sm.indices && sm.indices.NIFTY, top = st.reduce((a, b) => (b.from_open > a.from_open ? b : a));
+      const up = st.filter(s => s.from_open > 0).length, dn = st.filter(s => s.from_open < 0).length;
+      tx("t-smart-1", `NIFTY ${pc(n && n.from_open)} since open`, "l1 " + cl(n && n.from_open));
+      tx("t-smart-2", `${up} up · ${dn} down · top ${top.sym} ${pc(top.from_open)}`, "l2");
+    }
+    const ss = hz && hz.sectors ? hz.sectors.filter(s => s.v != null) : [];
+    if (ss.length) {
+      const nv = hz.nifty && hz.nifty.v, top = ss.reduce((a, b) => (b.v > a.v ? b : a)), beat = ss.filter(s => nv != null && s.v > nv).length;
+      tx("t-sector-1", `Top: ${top.name} ${pc(top.v)} today`, "l1 " + cl(top.v));
+      tx("t-sector-2", `${beat} of ${ss.length} beat Nifty (${pc(nv)})`, "l2");
+    }
+    const L = lab && lab.live;
+    if (L) {
+      const passed = L.signals.filter(x => x.vol_ok).length;
+      tx("t-lab-1", `${L.forming.length} ready · ${L.signals.length} triggered · ${L.open.length} open`, "l1");
+      tx("t-lab-2", `${L.mkt_up ? "Market filter ON" : "Market filter OFF: in cash"} · volume ✓ ${passed} of ${L.signals.length} triggered`, "l2 " + (L.mkt_up ? "up" : "down"));
+    }
+  }
+  const loaded = {};
+  const load = k => loaded[k] || (loaded[k] = mount(...TABS[k]).then(() => document.getElementById("boot")?.remove()));
+  const show = async (k, scroll) => {
+    document.querySelectorAll(".tab").forEach(b => { const on = b.dataset.tab === k; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+    document.querySelectorAll(".section").forEach(s => s.classList.toggle("act", s.id === TABS[k][0]));
+    try { localStorage.setItem("ml-tab", k); } catch (e) {}
+    const nav = document.getElementById("tabs");
+    if (scroll && window.scrollY > nav.offsetTop + nav.offsetHeight) window.scrollTo({top: nav.offsetTop, behavior: "smooth"});
+    await load(k);
+  };
+  document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => show(b.dataset.tab, true)));
+  let start = "smart"; try { if (TABS[localStorage.getItem("ml-tab")]) start = localStorage.getItem("ml-tab"); } catch (e) {}
+  show(start, false);
+  cards(); setInterval(cards, 20000);
 })();
 </script>
 </body>

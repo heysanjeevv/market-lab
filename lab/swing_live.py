@@ -93,6 +93,19 @@ def setup_state(f):
     return {**base, "state": "NONE"}
 
 
+VOL_NEED = 1.3   # the order rule: volume on the trigger day at least 1.3x its 50-day average
+
+
+def vol_check(f, i):
+    """Volume on bar i against its 50-day average (the same average the signal rule uses), so every
+    card can show whether the order's volume condition is met."""
+    v50 = f["v50"][i] if "v50" in f else np.nan
+    if not np.isfinite(v50) or v50 <= 0 or not np.isfinite(f["v"][i]):
+        return {"vol_x": None, "vol_ok": None}
+    x = float(f["v"][i] / v50)
+    return {"vol_x": round(x, 2), "vol_ok": bool(x >= VOL_NEED)}
+
+
 def trades_for(sym, strat=None, exit_mode=None, nifty=None):
     strat = strat if strat in S.STRATS else CAND["strat"]
     exit_mode = exit_mode if exit_mode in S.EXITS else CAND["exit"] if strat == CAND["strat"] else "trail3"
@@ -113,7 +126,7 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
             if r > 0:
                 out.append({"side": 1, "t_in": int(ts[i]) + 86400, "p_in": round(float(e), 2), "stop": round(float(stop[i]), 2),
                             "target": round(float(e + 3 * r), 2) if exit_mode == "rr3_40" else round(float(e + 2 * r), 2) if exit_mode == "rr2_20" else None,
-                            "status": "SIGNAL", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1)})
+                            "status": "SIGNAL", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1), **vol_check(f, i)})
             continue
         ie = i + 1
         e = f["o"][ie]
@@ -130,7 +143,7 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
         out.append({"side": 1, "t_in": int(ts[ie]), "p_in": round(float(e), 2), "stop": round(float(stop[i]), 2),
                     "target": round(float(tgt), 2) if tgt else None, "t_out": int(ts[j]), "p_out": round(float(px), 2),
                     "R": round(float(net * e / r), 2), "pct": round(float(net * 100), 2), "days": int(j - ie + 1),
-                    "status": "OPEN" if live else "CLOSED", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1)})
+                    "status": "OPEN" if live else "CLOSED", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1), **vol_check(f, i)})
     closed = [x for x in out if x["status"] == "CLOSED"]
     rs = [x["R"] for x in closed]
     state = setup_state(f) if strat == CAND["strat"] else None

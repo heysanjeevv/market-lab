@@ -70,6 +70,15 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
 .f b{display:block;font-size:12px;margin-bottom:3px;padding-right:22px}.f p{margin:0;color:#3d4556;font-size:11.5px;line-height:1.45}
 .f .n{position:absolute;right:10px;top:6px;font:700 22px "Barlow Condensed";color:#e3e8f0}
 .note{color:var(--muted);font-size:11px;margin-top:10px;line-height:1.5}
+/* order checks on every card: price rule and volume rule, with a legend for first-time readers */
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px;padding:9px 12px;background:#fff;border:1px solid var(--line);border-radius:10px;font-size:11.5px;line-height:1.4;color:#3d4556}
+.legend>span{display:inline-flex;align-items:center;gap:6px;max-width:100%}
+.chks{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.chk{font:600 10.5px Inter,system-ui,sans-serif;border-radius:6px;padding:2px 7px;border:1px solid transparent;line-height:1.45}
+.chk.ok{background:var(--upbg);color:#17603a;border-color:#b7e0c6}
+.chk.no{background:var(--downbg);color:#9b1c2e;border-color:#f0b7c0}
+.chk.wait{background:#f6f7fa;color:#4b5365;border-color:var(--line)}
+.said{grid-column:1/-1;font-size:11px;line-height:1.4;color:#3d4556;margin-top:2px}
 .flash{animation:fl 1s}@keyframes fl{0%{background:#fff3b0}100%{background:transparent}}
 .tw{overflow-x:auto}
 @media (max-width:1200px){.prof{grid-template-columns:repeat(3,minmax(0,1fr))}.find{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -103,6 +112,13 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
   </div>
 
   <div class="sec">STOCKS IN RADAR <small id="radt"></small></div>
+  <div class="legend" id="legend">
+    <span><span class="pill b">READY</span> tight base near its high. Waiting for the price to close above the trigger.</span>
+    <span><span class="pill b">TRIGGERED</span> the break happened at the last close. The system would buy at the next open.</span>
+    <span><span class="pill g">OPEN</span> a trade the system is holding, with its stop and target.</span>
+    <span><span class="chk ok">✓ Volume</span> that day traded at least 1.3× its usual 50-day volume (a rule of every order).</span>
+    <span><span class="chk wait">… Volume</span> not met yet.</span>
+  </div>
   <div class="g3">
     <div class="card"><div class="hrow"><div class="h">Setup ready · waiting for the trigger</div><span class="mono muted" id="nform"></span></div>
       <div class="muted" style="font-size:11px;margin-top:2px">Uptrend, near the 52-week high, tight 10-day base. A close above the trigger on 1.3× volume is the entry.</div>
@@ -162,14 +178,25 @@ function radar() {
   $("radt").textContent = "· scanned " + new Date(L.time * 1000).toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}) + " IST · refreshed after every close";
   const filt = L.mkt_up ? "" : '<span class="pill r">FILTER OFF</span>';
   const maxd = Math.max(5, ...L.forming.map(x => x.dist_pct));
+  // every card shows the order's two checks: the price rule and the volume rule
+  const vx = v => v == null ? "–" : v.toFixed(2) + "×";
+  const shares = n => n == null ? "–" : n >= 1e5 ? (n / 1e5).toFixed(1) + " lakh" : n >= 1e3 ? (n / 1e3).toFixed(0) + "K" : String(n);
+  const volChip = (ok, r, pending, what = "Volume") => ok == null ? `<span class="chk wait">… ${what} not checked</span>`
+    : ok ? `<span class="chk ok">✓ ${what} ${vx(r)} · 1.3× met</span>`
+    : `<span class="chk ${pending ? "wait" : "no"}">${pending ? "…" : "✗"} ${what} ${vx(r)} · needs 1.3×</span>`;
   $("nform").textContent = L.forming.length;
   $("form").innerHTML = L.forming.map(x => `<div class="row" data-s="${esc(x.sym)}"><span class="s">${esc(x.sym)} <span class="pill b">READY</span>${filt}</span><span class="r">buy &gt; ₹${x.trigger}</span>
-    <span class="m">now ₹${x.close} · ${x.dist_pct}% to trigger · SL ₹${x.stop} · T ₹${x.target} · risk ${x.risk_pct}% · 1:3 · RS ${sg(x.rs63)}</span><div class="dist"><i style="width:${Math.max(4, 100 - x.dist_pct / maxd * 100)}%"></i></div></div>`).join("")
+    <div class="chks"><span class="chk wait">… Price: ${x.dist_pct}% to ₹${x.trigger}</span>${volChip(x.passes_1_3x, x.ratio_50dma, true)}</div>
+    <span class="said">Not an order yet. The system buys only when the price closes above ₹${x.trigger} on volume of 1.3× average or more${x.vol_need ? ` (about ${shares(x.vol_need)} shares that day)` : ""}.</span>
+    <span class="m">now ₹${x.close} · SL ₹${x.stop} · T ₹${x.target} · risk ${x.risk_pct}% · RS ${sg(x.rs63)}</span><div class="dist"><i style="width:${Math.max(4, 100 - x.dist_pct / maxd * 100)}%"></i></div></div>`).join("")
     || '<div class="empty">No stock is in a ready VCP base right now. In a weak market (Nifty under its 200-DMA) very few stocks hold near their highs.</div>';
   const tm = t => new Date(t * 1000).toLocaleDateString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short"});
   const trig = L.signals.map(x => `<div class="row live" data-s="${esc(x.sym)}"><span class="s">${esc(x.sym)} <span class="pill b">TRIGGERED</span>${filt}</span><span class="r">buy ~₹${x.p_in}</span>
+      <div class="chks"><span class="chk ok">✓ Price: broke out at the last close</span>${volChip(x.vol_ok, x.vol_x, false)}</div>
+      <span class="said">${x.vol_ok == null ? "Volume could not be checked, so treat this one as unconfirmed." : x.vol_ok ? "Order check passed: the system would buy at the next open." : "Order check failed: the volume was too low, so the system would not buy."}</span>
       <span class="m">at the next open · SL ₹${x.stop} · T ₹${x.target} · RS ${sg(x.rs63)}</span></div>`)
     .concat(L.open.map(x => `<div class="row" data-s="${esc(x.sym)}"><span class="s">${esc(x.sym)} <span class="pill g">OPEN</span></span><span class="r ${x.p_out >= x.p_in ? "up" : "down"}">${sg(+((x.p_out / x.p_in - 1) * 100).toFixed(1))}%</span>
+      ${x.vol_x != null ? `<div class="chks">${volChip(x.vol_ok, x.vol_x, false, "Entry-day volume")}</div>` : ""}
       <span class="m">since ${tm(x.t_in)} · in ₹${x.p_in} · now ₹${x.p_out} · SL ₹${x.stop} · T ₹${x.target}</span></div>`))
     .concat((L.recent || []).map(x => `<div class="row" data-s="${esc(x.sym)}"><span class="s">${esc(x.sym)} <span class="pill n">CLOSED</span></span><span class="r ${x.pct >= 0 ? "up" : "down"}">${sg(x.pct)}%</span>
       <span class="m">${tm(x.t_in)} → ${tm(x.t_out)} · ₹${x.p_in} → ₹${x.p_out} · ${sg(x.R)}R</span></div>`)).join("");
