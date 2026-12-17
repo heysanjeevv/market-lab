@@ -117,7 +117,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 #mpinfo{font-size:11.5px;color:var(--muted);line-height:1.45;max-width:520px;padding-top:4px}
 #mpinfo b{color:var(--ink)}
 #mbody .mg{flex:1;min-width:0}
-#mbody #mbody #mbody @media (max-width:900px){#mbody{flex-direction:column}#mcw{position:relative;height:460px;border:1px solid var(--line)}#mc{position:absolute;inset:0}#mo{position:absolute;inset:0;pointer-events:none;z-index:3}
+#mcw{position:relative;height:460px;border:1px solid var(--line)}#mc{position:absolute;inset:0}#mo{position:absolute;inset:0;pointer-events:none;z-index:3}
 .lv h4{margin:10px 0 3px;font-size:10px;color:var(--muted);letter-spacing:.8px}
 .lv div{font-size:11.5px;margin:1px 0}
 .evs{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}.evs span{font-size:10.5px;border:1px solid var(--line);border-left:3px solid var(--blue);padding:1px 6px}
@@ -888,7 +888,7 @@ function renderPick() {
   info.hidden = !r;
   if (r) info.innerHTML = `<div><b>${esc(r.sector)}</b> · rank ${i + 1} of ${PICK.list.length} in ${esc(PICK.strat)}</div>
     <div>${r.n} trades · ${r.win}% won · average ${f(r.avg)}% a trade</div>
-    <div>${r.oos != null ? `since Jul 2024 ${f(r.oos)}% (${r.oos_n} trades) · ` : ""}${r.turn != null ? `₹${r.turn} cr a day · ` : ""}${r.risk != null ? `typical stop ${r.risk}% below entry` : ""}</div>`;
+    <div>${[r.oos != null ? `since Jul 2024 ${f(r.oos)}% (${r.oos_n} trades)` : "", r.turn != null ? `₹${r.turn} cr a day` : "", r.risk != null ? `typical stop ${r.risk}% below entry` : ""].filter(Boolean).join(" · ")}</div>`;
 }
 $("mstock").onchange = e => { MSYM = e.target.value; renderPick(); loadChart(); };
 const LAY = {ob: true, fvg: true, structure: true, liquidity: true, vwap: true};
