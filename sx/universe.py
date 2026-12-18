@@ -50,7 +50,56 @@ YAHOO = {"NIFTY 50": "^NSEI", "NIFTY BANK": "^NSEBANK", "NIFTY IT": "^CNXIT", "N
          "NIFTY FINANCIAL SERVICES": "NIFTY_FIN_SERVICE.NS", "NIFTY HEALTHCARE INDEX": "NIFTY_HEALTHCARE.NS",
          "NIFTY CONSUMER DURABLES": "NIFTY_CONSR_DURBL.NS"}
 
-U = {"list": {}, "cls": {}, "hist": {}, "progress": ""}
+U = {"list": {}, "cls": {}, "hist": {}, "progress": "", "fallback": {}}
+
+# NSE's archive keeps each sector index's member list as a CSV, reachable when NSE's API refuses (HTTP 403)
+ARCHIVE = "https://nsearchives.nseindia.com/content/indices/{}.csv"
+INDEX_CSV = {"NIFTY ENERGY": "ind_niftyenergylist", "NIFTY INFRASTRUCTURE": "ind_niftyinfralist",
+             "NIFTY CONSUMER DURABLES": "ind_niftyconsumerdurableslist", "NIFTY METAL": "ind_niftymetallist",
+             "NIFTY INDIA TOURISM": "ind_niftyindiatourism_list", "NIFTY INDIA DEFENCE": "ind_niftyindiadefence_list",
+             "NIFTY AUTO": "ind_niftyautolist", "NIFTY PSU BANK": "ind_niftypsubanklist", "NIFTY REALTY": "ind_niftyrealtylist",
+             "NIFTY FMCG": "ind_niftyfmcglist", "NIFTY FINANCIAL SERVICES": "ind_niftyfinancelist",
+             "NIFTY HEALTHCARE INDEX": "ind_niftyhealthcarelist", "NIFTY IT": "ind_niftyitlist", "NIFTY BANK": "ind_niftybanklist",
+             "NIFTY PHARMA": "ind_niftypharmalist", "NIFTY MEDIA": "ind_niftymedialist"}
+# no archive list for Nifty Capital Markets: the exchanges, depositories, brokers and fund houses by name
+CAP_MKTS = {"BSE", "MCX", "CDSL", "CAMS", "ANGELONE", "KFINTECH", "NUVAMA", "360ONE", "HDFCAMC", "NAM-INDIA", "MOTILALOFS", "IIFL",
+            "UTIAMC", "ABSLAMC", "IEX", "CRISIL", "ICRA", "CARERATING"}
+_ARCH = {}
+
+
+def archive_members(index):
+    """A sector index's members from NSE's archive CSV, fetched once a day; {} if the archive has no list for it."""
+    name = INDEX_CSV.get(index)
+    if not name:
+        return {}
+    day = M.now_ist().date()
+    if index not in _ARCH or _ARCH[index][0] != day:
+        b = M.get(ARCHIVE.format(name), 15).decode()
+        _ARCH[index] = (day, {r["Symbol"]: (r.get("Company Name") or r["Symbol"]) for r in csv.DictReader(io.StringIO(b))})
+    return _ARCH[index][1]
+
+
+def fallback_classification(lst):
+    """Used while NSE's quote API refuses: each stock's NSE sector from the Nifty 500 file, with the banks, PSU banks,
+    pharma and capital-market stocks picked out from the sector indices' member lists so the sectors split as NSE's
+    own classification would. Kept in memory only; the real classification replaces it as soon as NSE answers."""
+    cls = {s: {"name": v["name"], "sector": v["industry"], "industry": v["industry"], "fallback": True} for s, v in lst.items()}
+
+    def members_of(index):
+        try:
+            return archive_members(index)
+        except Exception:
+            return {}
+    psu = set(members_of("NIFTY PSU BANK"))
+    for s, c in cls.items():
+        if c["sector"] == "Financial Services" and (" bank" in c["name"].lower() or s in psu):
+            c.update(industry="Banks", basic="Public Sector Bank" if s in psu else "Private Sector Bank")
+        elif s in CAP_MKTS:
+            c["industry"] = "Capital Markets"
+    for s in members_of("NIFTY PHARMA"):
+        if s in cls:
+            cls[s]["basic"] = "Pharmaceuticals"
+    return cls
 
 
 def nifty500():
@@ -81,20 +130,28 @@ def build_classification(log=print):
     """NSE classification for every Nifty 500 stock; resumes where it stopped, weekly refresh."""
     cls = json.loads(CLS.read_text()) if CLS.exists() else {}
     todo = [s for s in U["list"] if s not in cls or time.time() - cls[s].get("fetched", 0) > 7 * 86400]
+    refused = 0
     for i, s in enumerate(todo):
         try:
             cls[s] = quote(s)
-        except Exception:
+            refused = 0
+        except Exception as e:
+            refused += 1
+            if refused >= 5:          # NSE is refusing every request: stop for now instead of asking 500 times
+                log(f"classification: NSE quote API refused ({e}); using NSE's archive sectors until it answers")
+                break
             time.sleep(2)
             continue
         if i % 25 == 0:
             U["progress"] = f"classifying stocks {len(cls)}/{len(U['list'])}"
             CLS.write_text(json.dumps(cls))
-            U["cls"] = dict(cls)
+            U["cls"] = {**U["fallback"], **cls}
         time.sleep(0.25)
-    CLS.write_text(json.dumps(cls))
-    U["cls"] = cls
-    log(f"classification: {len(cls)} stocks")
+    if cls:
+        CLS.write_text(json.dumps(cls))
+    U["cls"] = {**U["fallback"], **cls}
+    U["progress"] = ""
+    log(f"classification: {len(cls)} stocks from NSE" + (f", {len(U['cls']) - len(cls)} from the archive lists" if len(U["cls"]) > len(cls) else ""))
 
 
 def yahoo_daily(y, rng="1y"):

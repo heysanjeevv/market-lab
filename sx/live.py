@@ -23,7 +23,7 @@ SPARK = "https://query2.finance.yahoo.com/v7/finance/spark?symbols={}&range=1d&i
 DAYS = M.DATA / "days"
 DAYS.mkdir(exist_ok=True)
 S = {"indices": {}, "stocks": {}, "members": {}, "spark": {}, "focus": [], "focus_until": 0, "day": {"snaps": []},
-     "time": None, "errors": 0, "slow_until": 0}
+     "time": None, "errors": 0, "slow_until": 0, "nse_ok": True}
 LOCK = threading.Lock()
 
 
@@ -73,6 +73,25 @@ def spark(symbols):
     return out
 
 
+def stocks_yahoo():
+    """Every Nifty 500 stock from Yahoo's batch feed, in market-watch's shape: used while NSE's market-watch refuses.
+    No volume, value traded or free-float size from here; price, change and the day's range are there."""
+    got = spark([s + ".NS" for s in U.U["list"]])
+    with LOCK:
+        S["spark"].update(got)
+    out = {}
+    for s, v in U.U["list"].items():
+        g = got.get(s + ".NS")
+        if not g or not g["ltp"]:
+            continue
+        cl, prev = g["closes"], g["prev"]
+        out[s] = {"sym": s, "ltp": g["ltp"], "pct": round((g["ltp"] / prev - 1) * 100, 2) if prev else None, "prev": prev,
+                  "open": float(cl.iloc[0]) if len(cl) else None, "high": float(cl.max()) if len(cl) else None,
+                  "low": float(cl.min()) if len(cl) else None, "volume": 0, "value_cr": 0, "ffmc": 0,
+                  "high52": None, "low52": None, "name": v["name"]}
+    return out
+
+
 def focus(syms):
     """The page asks for these stocks to be refreshed every few seconds (the open sector or stock)."""
     S["focus"] = [s for s in syms if s in U.U["list"]][:120]
@@ -113,6 +132,14 @@ def index_value(name):
     g = S["spark"].get(y) if y else None
     if g and g["ltp"] and g["prev"]:
         ix.update(last=round(g["ltp"], 2), pct=round((g["ltp"] / g["prev"] - 1) * 100, 2), live=True)
+    elif ix.get("pct") is None:
+        # neither NSE nor Yahoo has the index today: its stocks' middle move, as the sector history charts already use
+        sec = next((x for x in U.SECTORS if x["index"] == name), None)
+        if sec:
+            p = [price(s).get("pct") for s in U.members(sec, list((S["members"].get(name) or {}).keys()))]
+            p = [v for v in p if v is not None]
+            if p:
+                ix.update(pct=round(float(np.median(p)), 2), proxy=True)
     return ix
 
 
@@ -135,6 +162,23 @@ def record():
 
 def run(log=print):
     last = {"idx": 0, "watch": 0, "members": 0, "fast": 0, "day": None}
+    nse = {"ok": True, "next": 0}
+
+    def from_nse(fn, what):
+        """NSE's API, or None while it refuses (HTTP 403); after a refusal it is asked again every 15 minutes."""
+        if not nse["ok"] and time.time() < nse["next"]:
+            return None
+        try:
+            out = fn()
+            nse["ok"] = S["nse_ok"] = True
+            return out
+        except Exception as e:
+            if nse["ok"]:
+                log(f"live: NSE {what}: {e}; using Yahoo and NSE's archive lists")
+            nse.update(ok=False, next=time.time() + 900)
+            S["nse_ok"] = False
+            return None
+
     while True:
         try:
             today = M.now_ist().date()
@@ -144,18 +188,29 @@ def run(log=print):
                 last["day"] = today
             live = M.is_open()
             if time.time() - last["idx"] >= (15 if live else 300):
-                S["indices"] = all_indices() or S["indices"]
+                S["indices"] = from_nse(all_indices, "indices") or S["indices"]
                 last["idx"] = time.time()
-            if time.time() - last["watch"] >= (15 if live else 300):
-                S["stocks"] = watch("NIFTY 500") or S["stocks"]
+            # all 500 stocks: NSE every 15 s; from Yahoo (25 batch calls) once a minute
+            if time.time() - last["watch"] >= ((15 if live else 300) if nse["ok"] else (60 if live else 600)):
+                st = from_nse(lambda: watch("NIFTY 500"), "market-watch")
+                if st is None and time.time() > S["slow_until"]:
+                    try:
+                        st = stocks_yahoo()
+                    except Exception as e:
+                        log(f"live: Yahoo stocks: {e}")
+                S["stocks"] = st or S["stocks"]
                 last["watch"] = time.time()
             if time.time() - last["members"] >= 3600:
                 mem = {}
                 for sec in U.SECTORS:
-                    try:
-                        mem[sec["index"]] = watch(sec["index"])
-                    except Exception:
-                        pass
+                    m = from_nse(lambda: watch(sec["index"]), "index members")
+                    if m is None:
+                        try:
+                            m = {s: {"sym": s, "name": n} for s, n in U.archive_members(sec["index"]).items()}
+                        except Exception:
+                            m = None
+                    if m:
+                        mem[sec["index"]] = m
                     time.sleep(0.3)
                 S["members"] = mem or S["members"]
                 last["members"] = time.time()
