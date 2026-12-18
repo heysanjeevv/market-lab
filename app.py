@@ -25,8 +25,10 @@ from sx import smc
 from sx import universe as U
 from lab import live as LV
 from lab import swing_live as SW
+from lab import swing_info as SI
 from lab import research as RS
 from lab.strategies import STRATEGIES
+STRATEGIES_NAMES = set(SW.S.STRATS)
 from lab import prices as AN
 
 ROOT = Path(__file__).resolve().parent
@@ -521,6 +523,15 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json(SW.trades_for(sym, q.get("strat") or None, q.get("exit") or None))
                 if q.get("tf") == "1d":
                     return self.send_json({"trades": [], "note": "Index: the intraday system runs on the 5m chart."})
+            if u.path == "/api/lab/info":              # plain-language meaning of each strategy and exit
+                return self.send_json({**SI.info(), "candidate": {"strat": SW.CAND["strat"], "exit": SW.CAND["exit"]}, "volume_rule": SW.S.VOL_RULE})
+            if u.path == "/api/lab/matrix":            # every strategy against every exit
+                return self.send_json(SW.exit_matrix())
+            if u.path == "/api/lab/stocks":            # the leaderboard's picklist: a strategy's stocks, best to worst
+                strat, exit_mode = SW.resolve(q.get("strat"), q.get("exit"))
+                if strat not in STRATEGIES_NAMES:
+                    return self.send_json({"error": "unknown strategy"}, 400)
+                return self.send_json(SW.stock_ranking(strat, exit_mode))
             if u.path == "/api/lab/swing":
                 return self.send_json(SW.summary())
             if u.path == "/api/lab/trades":
@@ -593,14 +604,18 @@ def boot():
 
 
 if __name__ == "__main__":
-    boot()
-    print(f"Market LAB: http://localhost:{PORT}", flush=True)
-    class Server(ThreadingHTTPServer):
-        daemon_threads = True
+  boot()
+  host = os.environ.get("HOST", "0.0.0.0")
+  print(f"Market LAB: http://{host}:{PORT}", flush=True)
 
-        def handle_error(self, request, client_address):
-            import sys
-            if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
-                return                      # a browser tab closed or reloaded: nothing to report
-            super().handle_error(request, client_address)
-    Server(("127.0.0.1", PORT), Handler).serve_forever()
+  class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+      import sys
+
+      if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+        return  # a browser tab closed or reloaded: nothing to report
+      super().handle_error(request, client_address)
+
+  Server((host, PORT), Handler).serve_forever()

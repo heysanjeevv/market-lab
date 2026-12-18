@@ -70,6 +70,15 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
 .f b{display:block;font-size:12px;margin-bottom:3px;padding-right:22px}.f p{margin:0;color:#3d4556;font-size:11.5px;line-height:1.45}
 .f .n{position:absolute;right:10px;top:6px;font:700 22px "Barlow Condensed";color:#e3e8f0}
 .note{color:var(--muted);font-size:11px;margin-top:10px;line-height:1.5}
+/* order checks on every card: price rule and volume rule, with a legend for first-time readers */
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px;padding:9px 12px;background:#fff;border:1px solid var(--line);border-radius:10px;font-size:11.5px;line-height:1.4;color:#3d4556}
+.legend>span{display:inline-flex;align-items:center;gap:6px;max-width:100%}
+.chks{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.chk{font:600 10.5px Inter,system-ui,sans-serif;border-radius:6px;padding:2px 7px;border:1px solid transparent;line-height:1.45}
+.chk.ok{background:var(--upbg);color:#17603a;border-color:#b7e0c6}
+.chk.no{background:var(--downbg);color:#9b1c2e;border-color:#f0b7c0}
+.chk.wait{background:#f6f7fa;color:#4b5365;border-color:var(--line)}
+.said{grid-column:1/-1;font-size:11px;line-height:1.4;color:#3d4556;margin-top:2px}
 .flash{animation:fl 1s}@keyframes fl{0%{background:#fff3b0}100%{background:transparent}}
 .tw{overflow-x:auto}
 @media (max-width:1200px){.prof{grid-template-columns:repeat(3,minmax(0,1fr))}.find{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -103,9 +112,16 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
   </div>
 
   <div class="sec">STOCKS IN RADAR <small id="radt"></small></div>
+  <div class="legend" id="legend">
+    <span><span class="pill b">READY</span> tight base near its high. Waiting for the price to close above the trigger.</span>
+    <span><span class="pill b">TRIGGERED</span> the break happened at the last close. The system would buy at the next open.</span>
+    <span><span class="pill g">OPEN</span> a trade the system is holding, with its stop and target.</span>
+    <span><span class="chk ok">✓ Volume</span> <span id="legvol">that day traded at least the strategy's volume rule × its usual 50-day volume.</span></span>
+    <span><span class="chk wait">… Volume</span> not met yet.</span>
+  </div>
   <div class="g3">
     <div class="card"><div class="hrow"><div class="h">Setup ready · waiting for the trigger</div><span class="mono muted" id="nform"></span></div>
-      <div class="muted" style="font-size:11px;margin-top:2px">Uptrend, near the 52-week high, tight 10-day base. A close above the trigger on 1.3× volume is the entry.</div>
+      <div class="muted" style="font-size:11px;margin-top:2px">Uptrend, near the 52-week high, tight 10-day base. <span id="vcpdesc">A close above the trigger on 1.3× volume is the entry.</span></div>
       <div class="list" id="form"></div></div>
     <div class="card"><div class="hrow"><div class="h">Triggered · open trades</div><span class="mono muted" id="ntrig"></span></div>
       <div class="muted" style="font-size:11px;margin-top:2px">Fired at the last close (buy at the next open), trades running, and trades of the last two weeks.</div>
@@ -123,6 +139,13 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
   <div class="card tw" style="margin-top:10px">
     <table class="lb" id="swlb"></table>
     <div class="note" id="removed"></div>
+    <div class="note" id="pkmsg"></div>
+  </div>
+
+  <div class="sec">WHICH EXIT WORKS FOR WHICH STRATEGY <small>average net return per trade, every strategy against every exit, from the same backtest</small></div>
+  <div class="card tw" style="margin-top:10px">
+    <table class="lb" id="xmat"></table>
+    <div class="note" id="xnote"></div>
   </div>
 
   <div class="find" id="swrob"></div>
@@ -133,7 +156,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
 const sg = v => v == null ? "–" : (v > 0 ? "+" : "") + v;
 const show = (sym, strat) => window.labShow && window.labShow(sym, strat || "candidate", "1d");
-let SWD = null, SWC = null, SWH = null, PREV = "";
+let SWD = null, SWC = null, SWH = null, PREV = "", VOLMIN = null;   // VOLMIN: the radar strategy's volume rule (x times its 50-day average), null if none
 
 async function load() {
   try { SWD = await (await fetch("/api/lab/swing")).json(); } catch (e) { $("verdict").textContent = "The lab is not answering."; return; }
@@ -151,7 +174,7 @@ async function load() {
   $("why").innerHTML = `<b>Why the line goes flat:</b> those are cash periods, not missing data. When Nifty closes under its 200-day average the system stops buying and lets open trades finish, so the account sits in cash (grey bands: ${off} of ${c.regime.length} days, whenever Nifty was under its 200-day average). `
     + `The ${c.skipped.n} VCP breakouts it skipped in those periods averaged only ${sg(c.skipped.avg)}% each after costs, ${c.nofilter ? `while the filter changed the worst drawdown from ${c.nofilter["maxDD%"]}% (no filter) to ${m["maxDD%"]}%` : `with a worst drawdown of ${m["maxDD%"]}%`}. *2022 = Nov–Dec only.`;
   SWC = {lines: [c.curve, c.curve_ew, c.curve_nifty], regime: c.regime, t0: performance.now()}; setTimeout(draw, 0);
-  profile(); board(); robust(); radar();
+  profile(); board(); robust(); radar(); matrix();
   $("foot").textContent = `Research built ${SWD.built.replace("T", " ")} · Yahoo daily bars (5 years), NSE's Nifty 500 and F&O lists · entry at the next day's open, stop checked before target, gaps through the stop fill at the open · ₹10 lakh, 10 slots of 10% · a research tool, not investment advice.`;
 }
 
@@ -160,16 +183,33 @@ function radar() {
   if (!L) { $("swmk").innerHTML = '<div class="empty">Scanning the universe…</div>'; return; }
   $("swmk").innerHTML = `<div class="mk ${L.mkt_up ? "on" : "off"}"><span class="d"></span><span><b>Market filter ${L.mkt_up ? "ON: new buys allowed" : "OFF: no new buys"}</b><br>Nifty ${L.nifty.toLocaleString("en-IN")} vs 200-DMA ${L.nifty_200.toLocaleString("en-IN")} (${sg(+((L.nifty / L.nifty_200 - 1) * 100).toFixed(1))}%)</span></div>`;
   $("radt").textContent = "· scanned " + new Date(L.time * 1000).toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}) + " IST · refreshed after every close";
+  VOLMIN = L.vol_min ?? null;
+  $("legvol").textContent = VOLMIN == null ? "the radar's strategy has no volume rule; the ratio is shown for information." : `that day traded at least ${VOLMIN}× its usual 50-day volume (the rule of every order).`;
+  if ($("vcpdesc") && VOLMIN != null) $("vcpdesc").textContent = `A close above the trigger on ${VOLMIN}× volume is the entry.`;
+  $("radt").textContent += ` · strategy: ${L.strategy || "–"}${VOLMIN == null ? " · no volume rule" : ` · volume rule ${VOLMIN}× of 50-day average`}`;
   const filt = L.mkt_up ? "" : '<span class="pill r">FILTER OFF</span>';
   const maxd = Math.max(5, ...L.forming.map(x => x.dist_pct));
+  // every card shows the order's two checks: the price rule and the volume rule
+  const vx = v => v == null ? "–" : v.toFixed(2) + "×";
+  const shares = n => n == null ? "–" : n >= 1e5 ? (n / 1e5).toFixed(1) + " lakh" : n >= 1e3 ? (n / 1e3).toFixed(0) + "K" : String(n);
+  // the volume check uses the radar strategy's own rule (VOLMIN); a strategy with no rule only shows the ratio
+  const volChip = (ok, r, pending, what = "Volume") => VOLMIN == null ? `<span class="chk wait">${what} ${vx(r)} · no volume rule here</span>`
+    : ok == null ? `<span class="chk wait">… ${what} not checked</span>`
+    : ok ? `<span class="chk ok">✓ ${what} ${vx(r)} · ${VOLMIN}× met</span>`
+    : `<span class="chk ${pending ? "wait" : "no"}">${pending ? "…" : "✗"} ${what} ${vx(r)} · needs ${VOLMIN}×</span>`;
   $("nform").textContent = L.forming.length;
   $("form").innerHTML = L.forming.map(x => `<div class="row" data-s="${esc(x.sym)}"><span class="s">${esc(x.sym)} <span class="pill b">READY</span>${filt}</span><span class="r">buy &gt; ₹${x.trigger}</span>
-    <span class="m">now ₹${x.close} · ${x.dist_pct}% to trigger · SL ₹${x.stop} · T ₹${x.target} · risk ${x.risk_pct}% · 1:3 · RS ${sg(x.rs63)}</span><div class="dist"><i style="width:${Math.max(4, 100 - x.dist_pct / maxd * 100)}%"></i></div></div>`).join("")
+    <div class="chks"><span class="chk wait">… Price: ${x.dist_pct}% to ₹${x.trigger}</span>${volChip(x.passes_1_3x, x.ratio_50dma, true)}</div>
+    <span class="said">Not an order yet. The system buys only when the price closes above ₹${x.trigger} on volume of ${VOLMIN}× average or more${x.vol_need ? ` (about ${shares(x.vol_need)} shares that day)` : ""}.</span>
+    <span class="m">now ₹${x.close} · SL ₹${x.stop} · T ₹${x.target} · risk ${x.risk_pct}% · RS ${sg(x.rs63)}</span><div class="dist"><i style="width:${Math.max(4, 100 - x.dist_pct / maxd * 100)}%"></i></div></div>`).join("")
     || '<div class="empty">No stock is in a ready VCP base right now. In a weak market (Nifty under its 200-DMA) very few stocks hold near their highs.</div>';
   const tm = t => new Date(t * 1000).toLocaleDateString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short"});
   const trig = L.signals.map(x => `<div class="row live" data-s="${esc(x.sym)}"><span class="s">${esc(x.sym)} <span class="pill b">TRIGGERED</span>${filt}</span><span class="r">buy ~₹${x.p_in}</span>
+      <div class="chks"><span class="chk ok">✓ Price: broke out at the last close</span>${volChip(x.vol_ok, x.vol_x, false)}</div>
+      <span class="said">${VOLMIN == null ? "This strategy has no volume rule, so the volume is shown for information only." : x.vol_ok == null ? "Volume could not be checked, so treat this one as unconfirmed." : x.vol_ok ? "Order check passed: the system would buy at the next open." : "Order check failed: the volume was too low, so the system would not buy."}</span>
       <span class="m">at the next open · SL ₹${x.stop} · T ₹${x.target} · RS ${sg(x.rs63)}</span></div>`)
     .concat(L.open.map(x => `<div class="row" data-s="${esc(x.sym)}"><span class="s">${esc(x.sym)} <span class="pill g">OPEN</span></span><span class="r ${x.p_out >= x.p_in ? "up" : "down"}">${sg(+((x.p_out / x.p_in - 1) * 100).toFixed(1))}%</span>
+      ${x.vol_x != null ? `<div class="chks">${volChip(x.vol_ok, x.vol_x, false, "Entry-day volume")}</div>` : ""}
       <span class="m">since ${tm(x.t_in)} · in ₹${x.p_in} · now ₹${x.p_out} · SL ₹${x.stop} · T ₹${x.target}</span></div>`))
     .concat((L.recent || []).map(x => `<div class="row" data-s="${esc(x.sym)}"><span class="s">${esc(x.sym)} <span class="pill n">CLOSED</span></span><span class="r ${x.pct >= 0 ? "up" : "down"}">${sg(x.pct)}%</span>
       <span class="m">${tm(x.t_in)} → ${tm(x.t_out)} · ₹${x.p_in} → ₹${x.p_out} · ${sg(x.R)}R</span></div>`)).join("");
@@ -180,6 +220,33 @@ function radar() {
   $("best").innerHTML = B.map(x => `<div class="row" data-s="${esc(x.sym)}"><span class="s">${esc(x.sym)} <span class="muted" style="font-weight:500;font-size:10.5px">${esc(x.sector)}</span></span><span class="r up">${sg(x.avg)}% / trade</span>
     <span class="m">${x.n} trades · ${x.win}% won · total ${sg(x.tot)}%</span><div class="dist"><i style="width:${x.avg / mx * 100}%;background:var(--up)"></i></div></div>`).join("");
   document.querySelectorAll("#form .row, #trig .row, #best .row").forEach(r => r.onclick = () => show(r.dataset.s));
+}
+
+async function openStrategy(strat, exit) {
+  const msg = $("pkmsg"); if (msg) msg.textContent = "";
+  let d = {};
+  try { d = await (await fetch(`/api/lab/stocks?strat=${encodeURIComponent(strat)}&exit=${encodeURIComponent(exit)}`)).json(); } catch (e) {}
+  const list = d.stocks || [];
+  if (!list.length) { if (msg) msg.textContent = d.error || `${strat} has no stock with 4+ trades to show.`; return; }
+  window.labShow && window.labShow(list[0].sym, strat, "1d", {exit, pick: {strat, exit_name: d.exit_name, list}});
+}
+
+// every strategy against every exit: which sell rule did best for each buy rule (lab/swing_live.py exit_matrix)
+async function matrix() {
+  let M, I;
+  try { [M, I] = await Promise.all([fetch("/api/lab/matrix").then(r => r.json()), fetch("/api/lab/info").then(r => r.json())]); } catch (e) { return; }
+  if (!M.rows || !I.exits) return;
+  const cell = (r, x) => {
+    const c = r.cells[x]; if (!c) return "<td>–</td>";
+    const best = x === r.best, tip = `${c.n} trades · ${c.win}% won${c.oos != null ? " · since Jul 2024 " + sg(c.oos) + "%" : ""}`;
+    return `<td class="${c.avg >= 0 ? "up" : "down"}" title="${esc(tip)}" style="${best ? "font-weight:800;background:#e8f6ee;" : ""}">${sg(c.avg)}%<small class="muted" style="font-size:9.5px"> ${c.n}</small></td>`;
+  };
+  $("xmat").innerHTML = `<thead><tr><th>Strategy</th>${M.exits.map(x => `<th title="${esc((I.exits[x] || {}).what || "")}">${esc(M.exit_names[x])}</th>`).join("")}</tr></thead><tbody>`
+    + M.rows.map(r => `<tr data-s="${esc(r.strat)}" data-x="${esc(r.best || "")}"><td>${esc(r.strat)}</td>${M.exits.map(x => cell(r, x)).join("")}</tr>`).join("") + "</tbody>";
+  $("xmat").querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => openStrategy(tr.dataset.s, tr.dataset.x));
+  $("xnote").innerHTML = `<b>Bold green</b> = the exit with the best average among ${M.min_n}+ trades. The small grey number = trades. Click a row to open that strategy's best stock.<br>`
+    + M.exits.map(x => `<b>${esc(M.exit_names[x])}</b>: ${esc((I.exits[x] || {}).what || "")}`).join("<br>")
+    + `<br><b>Caution:</b> this ranks by average return only. The leaderboard ranks against the equal-weight universe, so its best exit can differ. Cells with few trades are noisy.`;
 }
 
 function profile() {
@@ -208,10 +275,11 @@ function board() {
   const mx = Math.max(.3, ...rows.map(r => Math.abs(r.excess)), ...rows.map(r => Math.abs(r.OOS_exc)));
   const bb = v => `<span class="bar" style="width:${Math.abs(v) / mx * 50}px;background:${v >= 0 ? "var(--up)" : "var(--down)"}"></span><span class="${v >= 0 ? "up" : "down"}">${sg(v)}%</span>`;
   $("swlb").innerHTML = `<thead><tr><th>Strategy</th><th>Exit</th><th>Trades</th><th>Win %</th><th>Avg hold</th><th>Net / trade</th><th>Edge vs universe</th><th>Out-of-sample edge</th><th>Years</th></tr></thead><tbody>` +
-    rows.map(r => `<tr data-s="${esc(r.k)}"><td>${r.k === c.strat ? "★ " : ""}${esc(r.k)}</td><td>${esc(r.exit_name)}</td><td>${r.n.toLocaleString("en-IN")}</td><td>${r.win}</td><td>${r.days}d</td>
+    rows.map(r => `<tr data-s="${esc(r.k)}" data-x="${esc(r.exit)}"><td>${r.k === c.strat ? "★ " : ""}${esc(r.k)}</td><td>${esc(r.exit_name)}</td><td>${r.n.toLocaleString("en-IN")}</td><td>${r.win}</td><td>${r.days}d</td>
       <td class="${r.net >= 0 ? "up" : "down"}">${sg(r.net)}%</td><td>${bb(r.excess)}</td><td>${bb(r.OOS_exc)}</td>
       <td><span class="yb">${Object.entries(r.years).map(([y, v]) => `<i title="${y}: ${sg(v)}% a trade" style="background:${v >= 0 ? "var(--up)" : "var(--down)"};opacity:${.35 + Math.min(.65, Math.abs(v) / 4)}"></i>`).join("")}</span></td></tr>`).join("") + "</tbody>";
-  $("swlb").querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => show("RELIANCE", tr.dataset.s));
+  // a row opens the chart on the strategy's best stock; the overlay's picklist lists the rest, best to worst
+  $("swlb").querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => openStrategy(tr.dataset.s, tr.dataset.x));
   $("removed").innerHTML = `★ = the system. "Edge vs universe" = the trade's return minus the equal-weight universe over the same days, which strips out the bull run and the survivorship bias. Out-of-sample = trades from July 2024 on. Click a row to see its trades on a chart.<br>
     <b>Removed</b> (no edge over the universe, or it vanished out of sample): ${SWD.removed.map(esc).join(", ")}.`;
 }

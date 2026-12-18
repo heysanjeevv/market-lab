@@ -52,14 +52,55 @@ def setup_state(f):
     base = {"close": round(float(c[i]), 2), "atr_pct": round(float(atr[i] / c[i] * 100), 2), "rs63": round(float(f["rs63"][i]), 1) if np.isfinite(f["rs63"][i]) else None,
             "from_high": round(float((c[i] / f["hh252"][i] - 1) * 100), 1) if np.isfinite(f["hh252"][i]) else None, "trend": trend, "tight": bool(tight), "near_high": bool(near),
             "mkt_up": bool(f["mkt_up"][i])}
+    v = f["v"]
+    cur_v = float(v[i]) if np.isfinite(v[i]) else None
+    v20_val = float(f["v20"][i]) if "v20" in f and np.isfinite(f["v20"][i]) and f["v20"][i] > 0 else None
+    v50_val = float(f["v50"][i]) if "v50" in f and np.isfinite(f["v50"][i]) and f["v50"][i] > 0 else None
+
+    r20 = (cur_v / v20_val) if (cur_v is not None and v20_val) else None
+    r50 = (cur_v / v50_val) if (cur_v is not None and v50_val) else None
+    beats_20 = bool(r20 is not None and cur_v > v20_val)
+    beats_50 = bool(r50 is not None and cur_v > v50_val)
+    passes_1_3x = bool(r50 is not None and r50 >= S.VOL_VCP)
+
+    if passes_1_3x:
+        vol_signal = f"PASS: {r50:.2f}x 50DMA ({r20:.2f}x 20DMA) >= {S.VOL_VCP}x" if r20 else f"PASS: {r50:.2f}x 50DMA >= {S.VOL_VCP}x"
+    elif beats_50:
+        vol_signal = f"Above 50DMA ({r50:.2f}x), below {S.VOL_VCP}x"
+    elif beats_20:
+        vol_signal = f"Beats 20DMA ({r20:.2f}x), below 50DMA ({r50:.2f}x)" if r50 else f"Beats 20DMA ({r20:.2f}x)"
+    else:
+        vol_signal = f"Below 20DMA ({r20:.2f}x) & 50DMA ({r50:.2f}x)" if (r20 is not None and r50 is not None) else "Volume N/A"
+
+    base.update({
+        "today_vol": int(round(cur_v)) if cur_v is not None else None,
+        "vol_20dma": int(round(v20_val)) if v20_val is not None else None,
+        "vol_50dma": int(round(v50_val)) if v50_val is not None else None,
+        "ratio_20dma": round(r20, 2) if r20 is not None else None,
+        "ratio_50dma": round(r50, 2) if r50 is not None else None,
+        "beats_20dma": beats_20,
+        "beats_50dma": beats_50,
+        "passes_1_3x": passes_1_3x,
+        "vol_signal": vol_signal,
+    })
     if trend and near and tight:
         trig = hh10 + 0.05
         stop = ll10 - 0.3 * atr[i]
         r = trig - stop
         return {**base, "state": "FORMING", "trigger": round(trig, 2), "stop": round(float(stop), 2), "target": round(float(trig + 3 * r), 2),
                 "risk_pct": round(float(r / trig * 100), 2), "dist_pct": round(float((trig / c[i] - 1) * 100), 2),
-                "vol_need": round(float(1.3 * f["vavg"][i]), 0) if np.isfinite(f["vavg"][i]) else None}
+                "vol_need": round(float(S.VOL_VCP * f["vavg"][i]), 0) if np.isfinite(f["vavg"][i]) else None}
     return {**base, "state": "NONE"}
+
+
+def vol_check(f, i, need):
+    """Volume on bar i against its 50-day average, the same average the entry rule uses. need is the
+    strategy's own volume rule (None: the strategy has none, so only the ratio is shown, no pass/fail)."""
+    v50 = f["v50"][i] if "v50" in f else np.nan
+    if not np.isfinite(v50) or v50 <= 0 or not np.isfinite(f["v"][i]):
+        return {"vol_x": None, "vol_min": need, "vol_ok": None}
+    x = float(f["v"][i] / v50)
+    return {"vol_x": round(x, 2), "vol_min": need, "vol_ok": None if need is None else bool(x >= need)}
 
 
 def trades_for(sym, strat=None, exit_mode=None, nifty=None):
@@ -74,6 +115,7 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
     sig[:220] = False
     ts = np.asarray(d.index.tz_convert("UTC").tz_localize(None).values.astype("datetime64[s]").astype("int64"))
     out, busy, n = [], -1, f["n"]
+    need = S.VOL_RULE.get(strat)          # this strategy's own volume rule (None: it has none)
     for i in np.nonzero(sig)[0]:
         if i <= busy or not np.isfinite(stop[i]):
             continue
@@ -82,7 +124,7 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
             if r > 0:
                 out.append({"side": 1, "t_in": int(ts[i]) + 86400, "p_in": round(float(e), 2), "stop": round(float(stop[i]), 2),
                             "target": round(float(e + 3 * r), 2) if exit_mode == "rr3_40" else round(float(e + 2 * r), 2) if exit_mode == "rr2_20" else None,
-                            "status": "SIGNAL", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1)})
+                            "status": "SIGNAL", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1), **vol_check(f, i, need)})
             continue
         ie = i + 1
         e = f["o"][ie]
@@ -99,7 +141,7 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
         out.append({"side": 1, "t_in": int(ts[ie]), "p_in": round(float(e), 2), "stop": round(float(stop[i]), 2),
                     "target": round(float(tgt), 2) if tgt else None, "t_out": int(ts[j]), "p_out": round(float(px), 2),
                     "R": round(float(net * e / r), 2), "pct": round(float(net * 100), 2), "days": int(j - ie + 1),
-                    "status": "OPEN" if live else "CLOSED", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1)})
+                    "status": "OPEN" if live else "CLOSED", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1), **vol_check(f, i, need)})
     closed = [x for x in out if x["status"] == "CLOSED"]
     rs = [x["R"] for x in closed]
     state = setup_state(f) if strat == CAND["strat"] else None
@@ -136,7 +178,7 @@ def scan(log=print):
     n = nifty.dropna()
     up = bool(n.c.iloc[-1] > n.sma200.iloc[-1])
     STATE["live"] = {"time": int(time.time()), "nifty": round(float(n.c.iloc[-1]), 1), "nifty_200": round(float(n.sma200.iloc[-1]), 1),
-                     "mkt_up": up, "signals": sorted(sig, key=lambda x: -x["rs63"]), "open": sorted(opn, key=lambda x: -x["t_in"]),
+                     "mkt_up": up, "strategy": CAND["strat"], "vol_min": S.VOL_RULE.get(CAND["strat"]), "signals": sorted(sig, key=lambda x: -x["rs63"]), "open": sorted(opn, key=lambda x: -x["t_in"]),
                      "forming": sorted(forming, key=lambda x: x["dist_pct"]), "recent": sorted(recent, key=lambda x: -x["t_in"])}
     log(f"swing scan: {len(forming)} forming, {len(sig)} signals, {len(opn)} open, market {'up' if up else 'down'}")
     return STATE["live"]
@@ -204,6 +246,83 @@ def stock_profile(t):
     best = [{"sym": k, "n": int(r.n), "avg": round(float(r.avg), 2), "tot": round(float(r.tot), 1), "win": round(float(r.win), 1),
              "sector": (cls.get(k) or {}).get("sector", "")} for k, r in s.iterrows()]
     return out, best
+
+
+_TR = {"mt": None, "df": None}
+
+
+def _trades():
+    """The backtest's trades, read once and again only when the file changes."""
+    p = B.ROOT.parent / "swing_trades.pkl"
+    mt = p.stat().st_mtime
+    if _TR["mt"] != mt:
+        _TR.update(mt=mt, df=pd.read_pickle(p))
+    return _TR["df"]
+
+
+def resolve(strat, exit_mode):
+    """The chart's own defaults: 'candidate' is the Lab's system, and an empty exit means that strategy's default
+    (the same rule trades_for uses)."""
+    if strat in (None, "", "candidate"):
+        strat = CAND["strat"]
+    if exit_mode not in S.EXITS:
+        exit_mode = CAND["exit"] if strat == CAND["strat"] else "trail3"
+    return strat, exit_mode
+
+
+def stock_ranking(strat, exit_mode, min_n=4):
+    """Every stock the strategy traded in the backtest, best to worst by average net return per trade,
+    with the numbers behind the ranking so the reader can judge it."""
+    strat, exit_mode = resolve(strat, exit_mode)
+    t = _trades()
+    v = t[(t.strat == strat) & (t.exit == exit_mode)].copy()
+    if v.empty:
+        return {"strat": strat, "exit": exit_mode, "exit_name": EXIT_NAMES.get(exit_mode, exit_mode), "stocks": []}
+    try:
+        cls = json.loads((M.DATA / "classification.json").read_text())
+    except Exception:
+        cls = {}
+    g = v.groupby("sym").agg(n=("net", "size"), avg=("net", "mean"), win=("net", lambda x: (x > 0).mean() * 100),
+                             risk=("risk", "median"), rs=("rs63", "median"), turn=("val_cr", "median"))
+    oos = v[pd.to_datetime(v.d_in) >= pd.Timestamp("2024-07-01")].groupby("sym").net.agg(["size", "mean"])
+    g = g[g.n >= min_n].sort_values("avg", ascending=False)
+    out = []
+    for sym, r in g.iterrows():
+        o_n, o_avg = (int(oos.loc[sym, "size"]), float(oos.loc[sym, "mean"])) if sym in oos.index else (0, None)
+        sector = (cls.get(sym) or {}).get("sector") or "Other"
+        why = []                                  # the reasons behind the rank; the numbers are on the row itself
+        if o_n >= 2:
+            why.append(f"since Jul 2024: {'ahead' if o_avg > 0 else 'behind'} the {o_n} trades")
+        if np.isfinite(r.turn):
+            why.append(f"₹{r.turn:.0f} cr traded a day")
+        if np.isfinite(r.risk):
+            why.append(f"typical stop {r.risk:.1f}% below entry")
+        out.append({"sym": sym, "sector": sector, "n": int(r.n), "avg": round(float(r.avg), 2), "win": round(float(r.win), 1),
+                    "oos_n": o_n, "oos": round(o_avg, 2) if o_avg is not None else None, "risk": round(float(r.risk), 1) if np.isfinite(r.risk) else None,
+                    "rs": round(float(r.rs), 1) if np.isfinite(r.rs) else None, "turn": round(float(r.turn), 1) if np.isfinite(r.turn) else None, "why": why})
+    return {"strat": strat, "exit": exit_mode, "exit_name": EXIT_NAMES.get(exit_mode, exit_mode), "stocks": out}
+
+
+def exit_matrix(min_n=30):
+    """Every strategy against every exit, from the same backtest trades: how many trades, the average net return
+    per trade, the win rate and the result since July 2024. 'best' is the exit with the highest average among
+    those with at least min_n trades (it can differ from the leaderboard, which ranks against the universe)."""
+    t = _trades()
+    g = t.groupby(["strat", "exit"]).agg(n=("net", "size"), avg=("net", "mean"), win=("net", lambda x: (x > 0).mean() * 100))
+    oos = t[pd.to_datetime(t.d_in) >= pd.Timestamp("2024-07-01")].groupby(["strat", "exit"]).net.agg(["size", "mean"])
+    rows = []
+    for strat in S.STRATS:
+        cells = {}
+        for ex in S.EXITS:
+            if (strat, ex) not in g.index:
+                continue
+            r = g.loc[(strat, ex)]
+            o = oos.loc[(strat, ex)] if (strat, ex) in oos.index and oos.loc[(strat, ex), "size"] >= 5 else None
+            cells[ex] = {"n": int(r.n), "avg": round(float(r.avg), 2), "win": round(float(r.win), 1),
+                         "oos": round(float(o["mean"]), 2) if o is not None else None}
+        ok = {ex: c for ex, c in cells.items() if c["n"] >= min_n}
+        rows.append({"strat": strat, "best": max(ok, key=lambda ex: ok[ex]["avg"]) if ok else None, "cells": cells})
+    return {"exits": S.EXITS, "exit_names": EXIT_NAMES, "min_n": min_n, "rows": rows}
 
 
 def summary():

@@ -47,6 +47,8 @@ def features(d, nifty):
     f["ll10"] = pd.Series(l).rolling(10).min().values
     f["ll20"] = pd.Series(l).rolling(20).min().values
     f["vavg"] = shift(pd.Series(v).rolling(50).mean().values)
+    f["v20"] = shift(pd.Series(v).rolling(20).mean().values)
+    f["v50"] = shift(pd.Series(v).rolling(50).mean().values)
     m = ema(c, 12) - ema(c, 26)
     f["macd"], f["macds"] = m, ema(m, 9)
     f["st"], f["stl"] = supertrend(h, l, c, rma(tr, 10), 3.0)
@@ -87,6 +89,12 @@ def X(cond):
 
 
 # ----------------------------------------------------------------------------- strategies: (signal, stop)
+# Volume rule of each entry: the trigger day must trade at least this many times its 50-day average.
+# The backtest uses these; the live screen and the chart show them. Strategies not listed have no volume rule.
+VOL_VCP, VOL_52WK, VOL_GAP = 1.3, 1.5, 2.5
+VOL_RULE = {"VCP tightening break": VOL_VCP, "52-week high + volume": VOL_52WK, "Earnings-style gap & go": VOL_GAP}
+
+
 def s_breakout20(f):
     return X(f["c"] > f["hh20"]) & f["uptrend"], f["c"] - 2 * f["atr"]
 
@@ -96,7 +104,7 @@ def s_breakout55(f):
 
 
 def s_52wk(f):
-    return X(f["c"] > f["hh252"]) & X(f["v"] > 1.5 * f["vavg"]), f["c"] - 2.5 * f["atr"]
+    return X(f["c"] > f["hh252"]) & X(f["v"] > VOL_52WK * f["vavg"]), f["c"] - 2.5 * f["atr"]
 
 
 def s_pullback20(f):
@@ -188,7 +196,7 @@ def s_pocket(f):
 
 
 def s_gap_go(f):
-    return X(f["gap"] > 3) & X(f["v"] > 2.5 * f["vavg"]) & X(f["c"] > f["o"]) & X(f["c"] > f["sma50"]), f["l"] - 0.3 * f["atr"]
+    return X(f["gap"] > 3) & X(f["v"] > VOL_GAP * f["vavg"]) & X(f["c"] > f["o"]) & X(f["c"] > f["sma50"]), f["l"] - 0.3 * f["atr"]
 
 
 def s_vcp(f):
@@ -196,7 +204,7 @@ def s_vcp(f):
     r10 = shift(pd.Series(f["h"]).rolling(10).max().values) - shift(pd.Series(f["l"]).rolling(10).min().values)
     near = X(f["c"] >= 0.92 * f["hh252"])
     hh10 = shift(pd.Series(f["h"]).rolling(10).max().values)
-    return X(r10 < 1.8 * f["atr"] * 2) & near & X(f["c"] > hh10) & f["uptrend"] & X(f["v"] > 1.3 * f["vavg"]), \
+    return X(r10 < 1.8 * f["atr"] * 2) & near & X(f["c"] > hh10) & f["uptrend"] & X(f["v"] > VOL_VCP * f["vavg"]), \
         shift(pd.Series(f["l"]).rolling(10).min().values) - 0.3 * f["atr"]
 
 
