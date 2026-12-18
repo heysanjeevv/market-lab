@@ -1,25 +1,65 @@
 """NSE clock in IST (hours, holidays) and plain HTTP helpers shared by the app."""
+import http.cookiejar
 import json
+import threading
 import time
-import urllib.parse
+import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 IST = ZoneInfo("Asia/Kolkata")
-UA = {"User-Agent": "Mozilla/5.0"}
+UA = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 DATA = Path(__file__).resolve().parent.parent / "data"
 DATA.mkdir(exist_ok=True)
 HOLI = DATA / "holidays.json"
+_OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+_NSE_LOCK = threading.Lock()
+_NSE_SESSION_READY = False
+
+
+def _open(url, timeout):
+    headers = dict(UA)
+    host = urlparse(url).hostname or ""
+    if host == "nseindia.com" or host.endswith(".nseindia.com"):
+        headers.update({"Referer": "https://www.nseindia.com/", "Origin": "https://www.nseindia.com"})
+    elif host == "finance.yahoo.com" or host.endswith(".finance.yahoo.com"):
+        headers["Referer"] = "https://finance.yahoo.com/"
+    req = urllib.request.Request(url, headers=headers)
+    with _OPENER.open(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _start_nse_session(timeout):
+    global _NSE_SESSION_READY
+    with _NSE_LOCK:
+        if _NSE_SESSION_READY:
+            return
+        url = "https://www.nseindia.com/"
+        try:
+            _open(url, timeout)
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"HTTP {e.code} {e.reason} for {url}") from e
+        _NSE_SESSION_READY = True
 
 
 def get(url, timeout=20):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    host = urlparse(url).hostname or ""
+    if host == "nseindia.com" or host.endswith(".nseindia.com"):
+        _start_nse_session(timeout)
+    try:
+        return _open(url, timeout)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"HTTP {e.code} {e.reason} for {url}") from e
 
 
 def get_json(url, timeout=20):
