@@ -54,17 +54,6 @@ def quarters(sym):
     return sorted(out, key=lambda x: x["date"])[-8:]
 
 
-def balance(sym):
-    """Debt/equity and interest cover from NSE's results-comparison filing (older but the only free source)."""
-    try:
-        d = M.get_json(f"{NSE}/results-comparision?symbol={urllib.parse.quote(sym)}", 20)
-        r = (d.get("resCmpData") or [{}])[0]
-        return {"de": _num(r.get("re_debt_eqt_rat")), "icr": _num(r.get("re_int_ser_cov")), "as_of": r.get("re_to_dt"),
-                "interest": (_num(r.get("re_int_new")) or 0) / 100, "dep": (_num(r.get("re_depr_und_exp")) or 0) / 100}
-    except Exception:
-        return {}
-
-
 def _plain(t):
     """A name without case, punctuation, "The", "&"/"and" or the Limited/Ltd at its end, for comparing two names."""
     t = re.sub(r"\(.*?\)", " ", t.lower()).replace("&", " and ")
@@ -158,7 +147,6 @@ def build(sym):
     macro_name, basic = q.get("macro") or "", q.get("basic") or ""
     what, drivers = I.lookup(basic, macro_name)
     fin = quarters(sym)
-    bal = balance(sym)
     wk = wiki(q.get("name"))
     mac = macro()
     sec = sector_strength(sym, cls)
@@ -234,13 +222,9 @@ def build(sym):
     sc["Business"] = round(np.nanmean([x for x in (size, cons) if x is not None]), 1) if (size is not None or cons is not None) else None
     sc["Growth"] = round(np.nanmean([x for x in (lin(g_inc, -10, 25), lin(g_pat, -20, 40), lin(q_yoy, -30, 50)) if x is not None]), 1) if any(x is not None for x in (g_inc, g_pat, q_yoy)) else None
     sc["Profitability"] = lin(margin / norm if margin is not None else None, 0, 2)
-    if fs:
-        sc["Financial health"] = round(cons, 1) if cons is not None else None
-    else:
-        de = bal.get("de")
-        de_s = None if de is None else (10 if de < .3 else 8 if de < .6 else 6 if de < 1 else 3.5 if de < 2 else 1)
-        icr_s = None          # NSE's coverage field is unreliable; debt/equity and profit record decide
-        sc["Financial health"] = round(np.nanmean([x for x in (de_s, icr_s, cons) if x is not None]), 1) if any(x is not None for x in (de_s, icr_s, cons)) else None
+    # Lenders: profit record only. Others stay unscored: NSE's free feed sends debt/equity divided by 100 and rounded
+    # to 2 decimals (0.4 arrives as 0), so real borrowing cannot be recovered from it.
+    sc["Financial health"] = round(cons, 1) if fs and cons is not None else None
     if pe and pe > 0 and spe:
         r = pe / spe
         v = 9 if r <= .7 else 7.5 if r <= .9 else 6 if r <= 1.1 else 4.5 if r <= 1.4 else 3 if r <= 2 else 1.5
@@ -265,14 +249,12 @@ def build(sym):
     if g_inc is not None and g_inc > 15: s_.append(f"Sales are growing: up {g_inc:.0f}% on a year earlier.")
     if margin is not None and margin >= norm: s_.append(f"Keeps a healthy share of sales as profit ({margin:.1f}%, typical for its kind is ~{norm}%).")
     if pat and profit_q == len(pat) and len(pat) >= 6: s_.append(f"Made a profit in every one of the last {len(pat)} quarters.")
-    if not fs and bal.get("de") is not None and bal["de"] < .3: s_.append(f"Very little debt in its last detailed filing ({bal.get('as_of') or 'date n/a'}, own business only).")
     if pr and mcap_cr and all(mcap_cr >= p["mcap_cr"] for p in pr): s_.append("The biggest company in its industry on the market.")
     if tech.get("rs63") and tech["rs63"] > 10: s_.append(f"The share has beaten Nifty by {tech['rs63']:.0f} points over 3 months.")
     if margin is not None and margin < norm / 2: w_.append(f"Thin profit margin ({margin:.1f}% of sales), so small cost changes hurt.")
     if g_pat is not None and g_pat < -10: w_.append(f"Profit fell {abs(g_pat):.0f}% against a year earlier.")
     if g_inc is not None and g_inc < -5: w_.append(f"Sales shrank {abs(g_inc):.0f}% against a year earlier.")
     if pat and profit_q < len(pat): w_.append(f"Made a loss in {len(pat) - profit_q} of the last {len(pat)} quarters.")
-    if not fs and bal.get("de") is not None and bal["de"] > 1.5: w_.append(f"Carries a lot of debt (debt {bal['de']:.1f}× its own capital, filing of {bal.get('as_of') or 'n/a'}).")
     if pe and spe and pe > 1.5 * spe: w_.append(f"Expensive: {pe:.0f}× its yearly profit against ~{spe:.0f}× for its sector.")
     if sec.get("rel") is not None and sec["rel"] > 3: o_.append(f"Its sector ({sec['sector']}) has beaten Nifty by {sec['rel']:.0f} points over 3 months: money is flowing in.")
     for e in econ:
@@ -308,7 +290,7 @@ def build(sym):
            "results": fin, "ttm": {"income": ttm_inc, "profit": ttm_pat, "margin": round(margin, 1) if margin is not None else None,
                                    "g_inc": round(g_inc, 1) if g_inc is not None else None, "g_pat": round(g_pat, 1) if g_pat is not None else None,
                                    "q_yoy": round(q_yoy, 1) if q_yoy is not None else None, "norm": norm, "pairs": n_pairs, "profit_q": profit_q, "n_q": len(pat)},
-           "balance": bal, "financial": fs, "peers": pr, "sector_strength": sec, "economy": econ, "tech": tech,
+           "financial": fs, "peers": pr, "sector_strength": sec, "economy": econ, "tech": tech,
            "scores": sc, "weights": W, "total": total, "grade": grade,
            "swot": {"Strengths": s_ or ["Nothing stands out."], "Weaknesses": w_ or ["No obvious weak spot in the numbers."],
                     "Opportunities": o_ or ["No clear tailwind right now."], "Threats": t_ or ["No clear headwind right now."]},
