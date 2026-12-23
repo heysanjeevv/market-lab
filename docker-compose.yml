@@ -1,0 +1,12 @@
+services:
+  marketlab:
+    build: .
+    container_name: marketlab_app
+    ports:
+      # Host 8810 -> container 8810 (app.py binds 0.0.0.0 inside the container via MARKETLAB_HOST)
+      - "8810:8810"
+    volumes:
+      # Price history, classification, research cache and the paper-trading journal live in data/;
+      # mounting it keeps everything across restarts and rebuilds.
+      - ./data:/app/data
+    restart: unless-stopped

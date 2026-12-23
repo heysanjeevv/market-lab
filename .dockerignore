@@ -1,0 +1,9 @@
+# Keep the build context small and the image free of local junk and stale data
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+data
+docs
+.claude
