@@ -254,7 +254,7 @@ class Angel(Broker):
               field("mpin", "MPIN", "The 4-digit PIN you log in with"), field("totp_secret", "TOTP secret", "The text key under the QR code, not the 6-digit code"))
     steps = (
         ("Open SmartAPI", f"Go to {a('https://smartapi.angelone.in/')} and log in with your Angel One client code. The first time it asks you to sign up once."),
-        ("Create an app", "Open <b>My Apps</b> → <b>Create an App</b>. Choose <b>Market Feeds API</b>, type any name, put <code class=\"copy\">https://127.0.0.1</code> as the redirect URL and save."),
+        ("Create an app", "Open <b>My Apps</b> → <b>Create an App</b>. Choose <b>Market Feeds API</b>, type any name, put <code class=\"copy\">https://example.com</code> as the redirect URL and save. Angel One accepts only public https addresses there, not localhost or 127.0.0.1; Market Lab never uses it. If the form asks for a <b>Primary Static IP</b>, search “what is my IP” and type the IPv4 number you see."),
         ("Copy the API key", "The new app shows an <b>API key</b>. Copy it: it goes in the first box below."),
         ("Switch on TOTP", f"Open {a('https://smartapi.angelone.in/enable-totp', 'smartapi.angelone.in/enable-totp')}, enter client code, MPIN and the OTP. Copy the <b>text key shown under the QR code</b>: that is your TOTP secret."),
         TEST)
