@@ -12,6 +12,8 @@ import urllib.parse
 import numpy as np
 import pandas as pd
 
+from sm.market import ADJ
+
 from . import market as M
 
 CLS = M.DATA / "classification.json"
@@ -133,6 +135,15 @@ def build_history(log=print):
     U["hist"] = hist
     U["progress"] = ""
     log(f"history: {len(hist)} series")
+
+
+def rescale(adjust):
+    """History loaded before a split or bonus took effect this morning: move it to today's scale."""
+    for s in ADJ:
+        h = U["hist"].get(s)
+        k = adjust(s, float(h["close"].iloc[-1])) if h is not None and len(h) else 1
+        if k != 1:
+            U["hist"][s] = h.assign(close=h["close"] * k, high=h["high"] * k, volume=h["volume"] / k)
 
 
 def members(sec, index_members=()):

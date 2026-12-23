@@ -61,6 +61,10 @@ def save(sym, tf, df):
     p.parent.mkdir(parents=True, exist_ok=True)
     if p.exists():
         old = pd.read_pickle(p)
+        both = old.index.intersection(df.index)
+        k = df["close"][both[0]] / old["close"][both[0]] if len(both) else 1
+        if tf == "1d" and abs(k - 1) > 0.02:       # a split since the last save: rows older than Yahoo's window move too
+            old = old.assign(**{c: old[c] * k for c in ("open", "high", "low", "close")}, volume=old["volume"] / k)
         df = pd.concat([old, df])
         df = df[~df.index.duplicated(keep="last")].sort_index()
     df.to_pickle(p)
@@ -68,7 +72,18 @@ def save(sym, tf, df):
 
 def load(sym, tf):
     p = path(sym, tf)
-    return pd.read_pickle(p) if p.exists() else None
+    df = pd.read_pickle(p) if p.exists() else None
+    return df if tf == "1d" else M.unsplit(df, load(sym, "1d"))
+
+
+def stale(sym):
+    """Daily bars to fetch again: missing, 18 hours old, or saved before a split or bonus took effect this morning."""
+    p = path(sym, "1d")
+    if not p.exists() or time.time() - p.stat().st_mtime > 18 * 3600:
+        return True
+    now = M.now_ist()
+    opened = now.replace(hour=9, minute=15, second=0).timestamp()
+    return M.ADJ.get(sym, (None,))[0] == now.date() and p.stat().st_mtime < opened
 
 
 def fetch_all(syms, tfs=("5m", "60m", "1d"), fresh_hours=6, log=print):
