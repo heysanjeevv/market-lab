@@ -63,7 +63,7 @@ def fno_list():
     q = urllib.parse.quote("SECURITIES IN F&O")
     rows = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol={q}")["data"]["data"]
     return {r["symbol"]: {"name": (r.get("companyName") or r["symbol"]).title(), "open": r.get("open"), "high": r.get("dayHigh"),
-                          "low": r.get("dayLow"), "prev": r.get("previousClose"), "ltp": r.get("lastPrice"),
+                          "low": r.get("dayLow"), "prev": M.true_prev(r), "ltp": r.get("lastPrice"),
                           "value_cr": round((r.get("totalTradedValue") or 0) / 1e7, 1), "ffmc": r.get("ffmc") or 0}
             for r in rows if r.get("series") == "EQ"}
 
@@ -217,6 +217,9 @@ def cycle(stocks_too, structure):
             g, nse, dly = GOT.get(s + ".NS"), meta[s], STATE["daily"].get(s)
             ltp = (g or {}).get("ltp") or nse.get("ltp")
             prev = nse.get("prev") or (g or {}).get("prev")
+            if dly:
+                adj = M.adjust(s, dly["pdc"])
+                dly = {**dly, "pdh": dly["pdh"] * adj, "pdl": dly["pdl"] * adj}
             cl, rt = _broker_closes(s, g["closes"] if g else None)
             opn = nse.get("open") or (float(cl.iloc[0]) if cl is not None and len(cl) else None)
             if not (ltp and prev and opn):
@@ -364,12 +367,13 @@ def chart(sym, tf="5m"):
     daily = None
     if tf != "1d":
         try:
-            daily = daily_bars(y)
+            daily = daily_bars(y, "2y" if tf == "60m" else "3mo")
+            df = M.unsplit(df, daily)
         except Exception:
             pass
     rd = smc.read(df, 2 if tf in ("1m", "5m") else 3, daily) if len(df) >= 30 else None
     m = d["meta"]
-    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"),
+    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": (GOT.get(y) or {}).get("prev"),
             "candles": [{"time": int(t.timestamp()), "open": r.open, "high": r.high, "low": r.low, "close": r.close, "volume": r.volume}
                         for t, r in df.iterrows()], "read": rd}
 

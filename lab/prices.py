@@ -259,6 +259,8 @@ def _store(sym, k):
         k.pop("ltp")
     if not k:
         return
+    if k.get("prev"):
+        k["prev"] = round(k["prev"] * M.adjust(sym, k["prev"]), 2)
     now = time.time()
     with _LOCK:
         _new_day()

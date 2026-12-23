@@ -358,9 +358,14 @@ def chart(sym, tf):
     df = pd.DataFrame({k: o[k] for k in ("open", "high", "low", "close", "volume")},
                       index=pd.to_datetime(d["timestamp"], unit="s", utc=True)).dropna(subset=["open", "high", "low", "close"])
     df["volume"] = df["volume"].fillna(0)
+    if tf != "1d":
+        try:
+            df = F.M.unsplit(df, F.daily_bars(y, "2y" if tf == "60m" else "3mo"))
+        except Exception:
+            pass
     rd = smc.read(df, 2 if tf in ("1m", "5m") else 3) if len(df) >= 30 else None
     m = d["meta"]
-    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"), "time": m.get("regularMarketTime"),
+    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": L.price(sym).get("prev") or F.quote(sym)["prev"], "time": m.get("regularMarketTime"),
             "candles": [{"time": int(t.timestamp()), "open": r.open, "high": r.high, "low": r.low, "close": r.close, "volume": r.volume} for t, r in df.iterrows()],
             "read": rd}
 

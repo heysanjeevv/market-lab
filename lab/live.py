@@ -43,14 +43,14 @@ def bars(sym, tf):
     if old is not None:
         df = pd.concat([old, df])
         df = df[~df.index.duplicated(keep="last")].sort_index()
+    df = M.unsplit(df, daily(sym))
     with _LOCK:
         _CACHE[key] = (time.time(), df)
     return df
 
 
 def daily(sym):
-    p = B.path(sym, "1d")
-    if not p.exists() or time.time() - p.stat().st_mtime > 18 * 3600:
+    if B.stale(sym):
         try:
             B.save(sym, "1d", B.download(sym, "1d"))
         except Exception:

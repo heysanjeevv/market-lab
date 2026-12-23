@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
+from sm.market import adjust, true_prev
+
 from . import market as M
 from . import universe as U
 
@@ -43,7 +45,7 @@ def all_indices():
 def watch(index):
     q = urllib.parse.quote(index)
     d = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol={q}")["data"]["data"]
-    return {r["symbol"]: {"sym": r["symbol"], "ltp": r.get("lastPrice"), "pct": r.get("pChange"), "prev": r.get("previousClose"),
+    return {r["symbol"]: {"sym": r["symbol"], "ltp": r.get("lastPrice"), "pct": r.get("pChange"), "prev": true_prev(r),
                           "open": r.get("open"), "high": r.get("dayHigh"), "low": r.get("dayLow"), "volume": r.get("totalTradedVolume") or 0,
                           "value_cr": round((r.get("totalTradedValue") or 0) / 1e7, 2), "ffmc": r.get("ffmc") or 0,
                           "high52": r.get("yearHigh"), "low52": r.get("yearLow"), "name": (r.get("companyName") or r["symbol"]).title()}
@@ -148,6 +150,7 @@ def run(log=print):
                 last["idx"] = time.time()
             if time.time() - last["watch"] >= (15 if live else 300):
                 S["stocks"] = watch("NIFTY 500") or S["stocks"]
+                U.rescale(adjust)
                 last["watch"] = time.time()
             if time.time() - last["members"] >= 3600:
                 mem = {}

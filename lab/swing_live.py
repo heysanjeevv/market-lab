@@ -27,8 +27,7 @@ EXIT_NAMES = {"trail3": "3-ATR trailing stop", "ema20": "close under 20 EMA", "r
 
 
 def _load(sym):
-    p = B.path(sym, "1d")
-    if not p.exists() or time.time() - p.stat().st_mtime > 18 * 3600:
+    if B.stale(sym):
         try:
             B.save(sym, "1d", B.download(sym, "1d"))
         except Exception:

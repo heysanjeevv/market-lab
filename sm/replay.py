@@ -63,6 +63,7 @@ def _prep(day):
         b5, b1 = _load(s, "5m"), _load(s, "1d")
         if b5 is None or not len(b5):
             continue
+        b5 = M.unsplit(b5, b1)
         dd = b5[b5.index.date == d0]
         if len(dd) < 3:
             continue

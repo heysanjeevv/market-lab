@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import pandas as pd
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -24,6 +25,57 @@ def get(url, timeout=20):
 
 def get_json(url, timeout=20):
     return json.loads(get(url, timeout))
+
+
+# ---------- split and bonus days ----------
+ADJ = {}          # symbol -> (day, NSE's previous close, the same close on today's scale) for shares split or given as bonus today
+
+
+def true_prev(r):
+    """Previous close of an NSE market-watch row. On a split or bonus day NSE leaves previousClose on the old
+    scale but its own change is right, so the close follows from the last price and the change."""
+    prev, ltp, chg = r.get("previousClose"), r.get("lastPrice"), r.get("change")
+    if not (prev and ltp and chg is not None and ltp > chg) or abs(prev / (ltp - chg) - 1) < 0.02:
+        return prev
+    p = round(ltp - chg, 2)
+    ADJ[r["symbol"]] = (now_ist().date(), prev, p)
+    return p
+
+
+def adjust(sym, price):
+    """What to multiply `price` (a level from before today) by: 1, unless it is still on the scale before today's split."""
+    day, raw, true = ADJ.get(sym, (None, 1, 1))
+    old = day == now_ist().date() and price and abs(np.log(price / raw)) < abs(np.log(price / true))
+    return true / raw if old else 1
+
+
+def unsplit(df, daily):
+    """Intraday bars on one scale. Yahoo adjusts them late or only in part, and saved bars keep the scale of the day
+    they were saved. An overnight jump the daily bars do not have is a split: everything before it is rescaled.
+    (A jump only the daily bars have is Yahoo's error there, so it is left alone.)
+    ponytail: jumps under 15% are ignored, so a 1:10 bonus slips through; lower it if Yahoo's closes get cleaner."""
+    if df is None or daily is None or not len(df) or not len(daily):
+        return df
+    days = pd.Index(df.index.tz_convert(IST).date)
+    g, y = df.groupby(days), daily.groupby(daily.index.tz_convert(IST).date).last()
+    x = pd.DataFrame({"o": g["open"].first(), "c": g["close"].last(), "yo": y["open"], "yc": y["close"]}).dropna()
+    if not len(x):
+        return df
+    big = np.log(1.15)
+    jump, yjump = np.log(x["o"] / x["c"].shift()), np.log(x["yo"] / x["yc"].shift())
+    shift = np.log(x["c"] / x["yc"]).diff().abs()        # the closes must move too: one bad opening print is not a split
+    k = (jump - yjump).where(((jump - yjump).abs() > big) & (shift > big) & (jump.abs() > yjump.abs()), 0)
+    f = k[::-1].cumsum()[::-1].shift(-1).fillna(0)
+    level = np.log(x["yc"].iloc[-1] / x["c"].iloc[-1])
+    if abs(level) > big and x.index[-1] == days[-1]:      # every saved bar is older than the split
+        f += level
+    if not f.any():
+        return df
+    m = np.exp(f.reindex(days.unique()).bfill().fillna(0)).reindex(days).values
+    df = df.astype(float)
+    df[["open", "high", "low", "close"]] = df[["open", "high", "low", "close"]].mul(m, axis=0)
+    df["volume"] = df["volume"] / m
+    return df
 
 
 def holidays():
