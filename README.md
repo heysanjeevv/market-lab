@@ -114,7 +114,7 @@ The same guides are inside the app. Click your broker to open it.
 **Keep ready:** Your Angel One client code; Your 4-digit MPIN; Your phone, for one OTP
 
 1. **Open SmartAPI.** Go to [smartapi.angelone.in](https://smartapi.angelone.in/) and log in with your Angel One client code. The first time it asks you to sign up once.
-2. **Create an app.** Open **My Apps** → **Create an App**. Choose **Market Feeds API**, type any name, put `https://127.0.0.1` as the redirect URL and save.
+2. **Create an app.** Open **My Apps** → **Create an App**. Choose **Market Feeds API**, type any name, put `https://example.com` as the redirect URL and save. Angel One accepts only public https addresses there, not localhost or 127.0.0.1; Market Lab never uses it. If the form asks for a **Primary Static IP**, search “what is my IP” and type the IPv4 number you see.
 3. **Copy the API key.** The new app shows an **API key**. Copy it: it goes in the first box in the app.
 4. **Switch on TOTP.** Open [smartapi.angelone.in/enable-totp](https://smartapi.angelone.in/enable-totp), enter client code, MPIN and the OTP. Copy the **text key shown under the QR code**: that is your TOTP secret.
 5. **Paste and test.** Paste the values in the boxes in the app and press **Test & save**. They are saved only if a test login works.
