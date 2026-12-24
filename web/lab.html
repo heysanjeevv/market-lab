@@ -37,14 +37,14 @@ table.cmp{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
 .why{margin-top:6px;background:#f6f7fa;border-radius:7px;padding:7px 9px;font-size:11.5px;line-height:1.45;color:#3d4556}
 .mk{display:flex;align-items:center;gap:8px;border-radius:8px;padding:8px 10px;font-size:12px;margin-top:6px}
 .mk.on{background:#e8f6ee;color:#17603a}.mk.off{background:#fdecef;color:#9b1c2e}
-.mk .d{width:9px;height:9px;border-radius:50%;background:currentColor;animation:p2 1.6s infinite;flex:none}@keyframes p2{50%{opacity:.3}}
+.mk .d{width:9px;height:9px;border-radius:50%;background:currentColor;flex:none}@keyframes p2{50%{opacity:.3}}
 ol.rules{margin:6px 0 0;padding-left:18px;line-height:1.55;font-size:12px}
 .list{max-height:330px;overflow:auto;margin-top:6px}
 .row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:6px 7px;border-radius:7px;cursor:pointer;transition:background .15s,transform .15s;border-bottom:1px solid #f1f3f6}
 .row:hover{background:#eef3fb;transform:translateX(2px)}
 .row .s{font-weight:700;font-size:12.5px;min-width:0}.row .r{text-align:right;font:600 11px "JetBrains Mono",monospace;white-space:nowrap}
 .row .m{grid-column:1/-1;font:500 10.5px "JetBrains Mono",monospace;color:var(--muted)}
-.row.live{animation:pl 1.6s infinite}@keyframes pl{50%{background:#e3ecfd}}
+.row.live{background:#eef3fb}@keyframes pl{50%{background:#e3ecfd}}
 .pill{display:inline-block;font:700 9px Inter;letter-spacing:.4px;border-radius:9px;padding:1px 6px;margin-left:4px;vertical-align:middle}
 .pill.b{background:#e6edfd;color:var(--blue)}.pill.g{background:var(--upbg);color:#17603a}.pill.r{background:var(--downbg);color:#9b1c2e}.pill.n{background:#f1f3f6;color:var(--muted)}
 .dist{height:4px;border-radius:2px;background:#eef1f5;margin-top:3px;overflow:hidden;grid-column:1/-1}.dist i{display:block;height:100%;background:var(--blue);border-radius:2px;transition:width .8s}
@@ -141,7 +141,7 @@ async function load() {
   const c = SWD.candidate, m = c.metrics;
   $("badges").innerHTML = [["Stocks", SWD.stocks], ["Trades simulated", (SWD.trades / 1e5).toFixed(1) + " lakh"], ["Strategies tested", 23], ["Working", Object.keys(SWD.strategies).length], ["Cost / round trip", SWD.cost_pct + "%"]]
     .map(([k, v]) => `<span class="badge">${k} <b>${v}</b></span>`).join("");
-  $("verdict").innerHTML = `<b>Your backtest on your own data:</b> ${esc(c.label)} made ${m["CAGR%"]}% a year with a worst drawdown of ${m["maxDD%"]}%, against ${c.ew["CAGR%"]}% for the equal-weight universe and ${c.nifty["CAGR%"]}% for Nifty, after delivery costs. A backtest is not a promise: survivorship bias (today's Nifty 500 list is used for the past) flatters every long test, and live results will differ.`;
+  $("verdict").innerHTML = `<b>Your backtest on your own data:</b> ${esc(c.label)} made ${m["CAGR%"]}% a year with a worst drawdown of ${m["maxDD%"]}%, against ${c.ew["CAGR%"]}% for the equal-weight universe and ${c.nifty["CAGR%"]}% for Nifty, after delivery costs. A backtest is not a promise: survivorship bias (today's Nifty 500 list is used for the past) flatters every long test, and live results will differ.<br><b>Read this before you trade it:</b> the author re-ran the same rules on every NSE stock including the ones that later fell out of the index or were delisted (point-in-time top 500, Nov 2022–26). There the system made about 8.6% a year against 17.6% for simply holding those 500 stocks equally. Use the radar as a paper watchlist, not as proof of an edge.`;
   $("swcost").textContent = SWD.cost_pct; $("swname").textContent = c.label;
   $("swrules").innerHTML = c.rules.map(r => `<li>${esc(r)}</li>`).join("");
   const yrs = Object.keys(m["years%"]);
@@ -149,8 +149,8 @@ async function load() {
   $("swcmp").innerHTML = `<thead><tr><th></th><th>CAGR</th><th>Max DD</th><th>Sharpe</th>${yrs.map(y => `<th>${y}${y === "2022" ? "*" : y === "2026" ? " YTD" : ""}</th>`).join("")}</tr></thead><tbody>` + row("Swing system", m) + row("Equal-weight universe", c.ew) + row("Nifty 50", c.nifty) + "</tbody>";
   const off = c.regime.filter(r => !r[1]).length;
   $("why").innerHTML = `<b>Why the line goes flat:</b> those are cash periods, not missing data. When Nifty closes under its 200-day average the system stops buying and lets open trades finish, so the account sits in cash (grey bands: ${off} of ${c.regime.length} days, whenever Nifty was under its 200-day average). `
-    + `The ${c.skipped.n} VCP breakouts it skipped in those periods averaged only ${sg(c.skipped.avg)}% each after costs, while the filter cut the worst drawdown from −29% to ${m["maxDD%"]}%. *2022 = Nov–Dec only.`;
-  SWC = {lines: [c.curve, c.curve_ew, c.curve_nifty], regime: c.regime, t0: performance.now()};
+    + `The ${c.skipped.n} VCP breakouts it skipped in those periods averaged only ${sg(c.skipped.avg)}% each after costs, ${c.nofilter ? `while the filter changed the worst drawdown from ${c.nofilter["maxDD%"]}% (no filter) to ${m["maxDD%"]}%` : `with a worst drawdown of ${m["maxDD%"]}%`}. *2022 = Nov–Dec only.`;
+  SWC = {lines: [c.curve, c.curve_ew, c.curve_nifty], regime: c.regime, t0: performance.now()}; setTimeout(draw, 0);
   profile(); board(); robust(); radar();
   $("foot").textContent = `Research built ${SWD.built.replace("T", " ")} · Yahoo daily bars (5 years), NSE's Nifty 500 and F&O lists · entry at the next day's open, stop checked before target, gaps through the stop fill at the open · ₹10 lakh, 10 slots of 10% · a research tool, not investment advice.`;
 }
@@ -191,7 +191,16 @@ function profile() {
   }).join("");
   const top = k => (P[k] || [])[0];
   const parts = ["Sector", "Company size", "Strength vs Nifty (3 months)", "Base width"].map(top).filter(Boolean).map(r => r.k);
-  $("profnote").innerHTML = `<b>Stock selection, in short:</b> it worked best in ${parts.map(esc).join(" · ")}. Mid caps beat large caps, leaders beating Nifty beat laggards, and wider bases (a deeper 10-day range, so a wider stop) paid more than very tight ones. The lowest-turnover stocks look best on paper, but real fills there are worse than this test assumes: prefer ₹10 crore+ traded a day.`;
+  // every sentence below is read from YOUR data, so it stays true when the numbers change
+  const avgOf = (k, re) => { const r = (P[k] || []).find(x => re.test(x.k)); return r ? r.avg : null; };
+  const cmp = (a, b, yes, no) => (a == null || b == null) ? "" : (a > b ? yes : no);
+  const notes = [
+    cmp(avgOf("Company size", /^Mid/), avgOf("Company size", /^Large/), "mid caps did better than large caps", "large caps did better than mid caps"),
+    cmp(avgOf("Strength vs Nifty (3 months)", /30\+/), avgOf("Strength vs Nifty (3 months)", /Weaker/), "stocks already beating Nifty did better than laggards", "laggards did better than the stocks beating Nifty"),
+    cmp(avgOf("Base width", /^Wide/), avgOf("Base width", /^Tight/), "wider bases (a deeper 10-day range, so a wider stop) paid more than very tight ones", "tight bases paid more than wide ones"),
+  ].filter(Boolean);
+  $("profnote").innerHTML = parts.length ? `<b>Stock selection, in short:</b> it worked best in ${parts.map(esc).join(" · ")}.` + (notes.length ? ` On your data, ${notes.join("; ")}.` : "") +
+    ` The lowest-turnover stocks look best on paper, but real fills there are worse than this test assumes: prefer ₹10 crore+ traded a day.` : `Company sectors and sizes are still being read from NSE; this fills in by itself.`;
 }
 
 function board() {
@@ -231,24 +240,24 @@ function draw() {
     x.font = "10px JetBrains Mono"; x.lineWidth = 1;
     for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = Y(v); x.strokeStyle = "rgba(200,206,216,.5)"; x.beginPath(); x.moveTo(Lp, y); x.lineTo(W - R, y); x.stroke(); x.fillStyle = "#8a93a6"; x.fillText(v.toFixed(0), 4, y + 3); }
     let ly = ""; SWC.lines[0].forEach((p, i) => { const y = p[0].slice(0, 4); if (y !== ly && i) { x.fillStyle = "#8a93a6"; x.fillText(y, X(i) - 12, H - 5); } ly = y; });
-    const k = Math.max(2, Math.floor(n * Math.min(1, (performance.now() - SWC.t0) / 1500)));
+    const k = n;
     [[SWC.lines[2], "#d97706", 1.3], [SWC.lines[1], "#9aa3b2", 1.3], [SWC.lines[0], "#2563eb", 2.2]].forEach(([c, col, lw]) => {
       x.beginPath(); for (let i = 0; i < Math.min(k, c.length); i++) i ? x.lineTo(X(i), Y(c[i][1])) : x.moveTo(X(i), Y(c[i][1])); x.strokeStyle = col; x.lineWidth = lw; x.stroke(); });
     const j = Math.min(k, n) - 1, e = SWC.lines[0][j]; x.fillStyle = "#2563eb"; x.beginPath(); x.arc(X(j), Y(e[1]), 3.5, 0, 7); x.fill();
     if (SWH != null && SWH < k) { x.strokeStyle = "#141a26"; x.lineWidth = 1; x.beginPath(); x.moveTo(X(SWH), T); x.lineTo(X(SWH), H - B); x.stroke(); }
     draw.g = [Lp, R, W, n];
   }
-  requestAnimationFrame(draw);
 }
+new ResizeObserver(() => draw()).observe($("swc"));
 $("swcv").onmousemove = e => {
   if (!SWC || !draw.g) return;
   const [Lp, R, W, n] = draw.g, r = $("swcv").getBoundingClientRect(), mx = e.clientX - r.left, i = Math.max(0, Math.min(n - 1, Math.round((mx - Lp) / (W - Lp - R) * (n - 1))));
   SWH = i; const t = $("swtip"), v = j => SWC.lines[j][Math.min(i, SWC.lines[j].length - 1)][1], cash = SWC.regime[i] && !SWC.regime[i][1];
   t.style.display = "block"; t.innerHTML = `${SWC.lines[0][i][0]} · system ${v(0).toFixed(0)} · universe ${v(1).toFixed(0)} · Nifty ${v(2).toFixed(0)}${cash ? " · filter off" : ""}`;
-  t.style.left = Math.max(0, Math.min(r.width - t.offsetWidth - 4, mx + 10)) + "px"; t.style.top = "4px";
+  t.style.left = Math.max(0, Math.min(r.width - t.offsetWidth - 4, mx + 10)) + "px"; t.style.top = "4px"; draw();
 };
-$("swcv").onmouseleave = () => { SWH = null; $("swtip").style.display = "none"; };
-requestAnimationFrame(draw);
+$("swcv").onmouseleave = () => { SWH = null; $("swtip").style.display = "none"; draw(); };
+draw();
 load();
 setInterval(async () => {
   try { const s = await (await fetch("/api/lab/swing")).json(); if (!SWD || !s.live) return;
