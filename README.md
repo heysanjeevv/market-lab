@@ -435,6 +435,27 @@ backtest. It takes 10-20 minutes the first time.
 Then open **http://localhost:8810** (it opens by itself). Keep the window running while you use it.
 Refresh the data and backtest any time with `.venv/bin/python -m lab.setup` (Windows: `.venv\Scripts\python -m lab.setup`).
 
+## Run with Docker
+
+If you have [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows/Mac) or Docker Engine with
+Compose (Linux), you can skip the Python install entirely:
+
+```bash
+docker compose up -d --build
+```
+
+Then open **http://localhost:8810**. On the first start the dashboard downloads its own market data in the
+background (watch progress at `http://localhost:8810/api/status`); for the full Swing Lab backtest, run the
+one-time setup inside the container as well:
+
+```bash
+docker compose exec marketlab python -m lab.setup
+```
+
+Everything it downloads lives in the `data/` folder on your computer (mounted into the container), so it survives
+restarts and rebuilds. The container needs an internet connection to reach NSE, Yahoo Finance, Google News and
+Wikipedia.
+
 ## Data sources
 NSE's public website (index members, quotes, company filings), Yahoo Finance (price history), Google News RSS
 (headlines) and Wikipedia (company summaries), each fetched politely from your own computer for your own use. Optional: market data from your own broker, with **your own** keys (see Live prices above). The public NSE instrument list comes from Upstox's or Zerodha's published file. Check each source's terms before using the data for anything else.
