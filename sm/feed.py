@@ -21,7 +21,14 @@ from . import market as M
 from . import smc
 
 SPARK = "https://query2.finance.yahoo.com/v7/finance/spark?symbols={}&range=1d&interval=1m"
-INDICES = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "SENSEX": "^BSESN"}
+INDICES = {
+    "NIFTY": "^NSEI",
+    "BANKNIFTY": "^NSEBANK",
+    "SENSEX": "^BSESN",
+    "FINNIFTY": "NIFTY_FIN_SERVICE.NS",
+    "MIDCPNIFTY": "NIFTY_MID_SELECT.NS",
+    "INDIAVIX": "^INDIAVIX",
+}
 ORIGIN = pd.Timestamp("2000-01-03 03:45", tz="UTC")
 
 # trading groups for the sector chips: NSE's industry, split where one industry hides several stories
@@ -271,14 +278,17 @@ def cycle(stocks_too, structure):
 
 
 def next_expiry(key):
-    """Nifty weekly Tuesday, Bank Nifty last Tuesday of the month, Sensex weekly Thursday."""
+    """Nifty weekly Tuesday, Bank Nifty / Finnifty / Midcap Nifty last Tuesday of the month, Sensex weekly Thursday.
+    INDIAVIX has no expiry."""
+    if key == "INDIAVIX":
+        return None
     hol = M.holidays()
     d = M.now_ist().date()
     for k in range(45):
         x = d + timedelta(days=k)
         if x.weekday() != (3 if key == "SENSEX" else 1):
             continue
-        if key == "BANKNIFTY" and (x + timedelta(days=7)).month == x.month:
+        if key in ("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY") and (x + timedelta(days=7)).month == x.month:
             continue
         e = x
         while not M.is_trading_day(e, hol):
