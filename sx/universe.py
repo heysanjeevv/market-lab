@@ -6,7 +6,10 @@ histories. Both are built slowly in the background, one polite request at a time
 import csv
 import io
 import json
+import tempfile
 import time
+import urllib.error
+from pathlib import Path
 import urllib.parse
 
 import numpy as np
@@ -55,14 +58,17 @@ U = {"list": {}, "cls": {}, "hist": {}, "progress": ""}
 
 def nifty500():
     b = M.get("https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv").decode()
-    return {r["Symbol"]: {"name": r["Company Name"], "industry": r["Industry"]} for r in csv.DictReader(io.StringIO(b))}
+    return {r["Symbol"]: {"name": r["Company Name"], "industry": r["Industry"], "series": r.get("Series") or "EQ"} for r in csv.DictReader(io.StringIO(b))}
 
 
 def quote(sym):
-    d = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/GetQuoteApi?functionName=getSymbolData&marketType=N&series=EQ&symbol={urllib.parse.quote(sym)}", 15)
+    series = U["list"].get(sym, {}).get("series", "EQ")
+    d = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/GetQuoteApi?functionName=getSymbolData&marketType=N&series={urllib.parse.quote(series)}&symbol={urllib.parse.quote(sym)}", 15)
     e = d["equityResponse"][0]
     si, ti, pi, md = e.get("secInfo") or {}, e.get("tradeInfo") or {}, e.get("priceInfo") or {}, e.get("metaData") or {}
-    return {"macro": si.get("macro"), "sector": si.get("sector"), "industry": si.get("industryInfo") or si.get("industry"),
+    if (md.get("symbol") or sym) != sym or (md.get("series") or series) != series:
+        raise ValueError("NSE returned a different listing")
+    return {"series": series, "macro": si.get("macro"), "sector": si.get("sector"), "industry": si.get("industryInfo") or si.get("industry"),
             "basic": si.get("basicIndustry"), "index": si.get("index"), "pe": _f(si.get("pdSymbolPe")), "sector_pe": _f(si.get("pdSectorPe")),
             "mcap": ti.get("totalMarketCap"), "ffmc": ti.get("ffmc"), "delivery": _f(ti.get("deliveryToTradedQuantity")),
             "volume": ti.get("totalTradedVolume"), "high52": pi.get("yearHigh"), "low52": pi.get("yearLow"),
@@ -77,24 +83,70 @@ def _f(x):
         return None
 
 
-def build_classification(log=print):
-    """NSE classification for every Nifty 500 stock; resumes where it stopped, weekly refresh."""
-    cls = json.loads(CLS.read_text()) if CLS.exists() else {}
-    todo = [s for s in U["list"] if s not in cls or time.time() - cls[s].get("fetched", 0) > 7 * 86400]
-    for i, s in enumerate(todo):
+def _checkpoint(cls):
+    with tempfile.NamedTemporaryFile(dir=CLS.parent, delete=False) as f:
+        tmp = Path(f.name)
+    try:
+        tmp.write_text(json.dumps(cls))
+        tmp.replace(CLS)
+        U["cls"] = dict(cls)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _classification_quote(symbol, log):
+    for attempt in range(3):
         try:
-            cls[s] = quote(s)
-        except Exception:
-            time.sleep(2)
-            continue
-        if i % 25 == 0:
-            U["progress"] = f"classifying stocks {len(cls)}/{len(U['list'])}"
-            CLS.write_text(json.dumps(cls))
-            U["cls"] = dict(cls)
-        time.sleep(0.25)
-    CLS.write_text(json.dumps(cls))
-    U["cls"] = cls
-    log(f"classification: {len(cls)} stocks")
+            return quote(symbol)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            code = getattr(exc, "code", None)
+            if code not in (None, 408, 429, 500, 502, 503, 504):
+                raise
+            if attempt == 2 and code != 429:
+                raise
+            delay = M.history_http.retry_delay(exc, attempt)
+            log(f"{symbol} · NSE {code or 'connection error'} · waiting {delay}s")
+            time.sleep(delay)
+            if attempt == 2:
+                raise
+
+
+def build_classification(log=print):
+    """Resume weekly NSE classifications. Save after every successful request."""
+    cls = json.loads(CLS.read_text()) if CLS.exists() else {}
+    U["cls"] = dict(cls)
+    total = len(U["list"])
+    cutoff = time.time() - 7 * 86400
+    def current_listing(s):
+        record = cls.get(s, {})
+        return (record.get("fetched", 0) >= cutoff and
+                record.get("series", "EQ") == U["list"][s].get("series", "EQ"))
+
+    todo = [s for s in U["list"] if not current_listing(s)]
+    cached = total - len(todo)
+    log(f"NSE classification · {cached}/{total} cached · {len(todo)} to check")
+    started = time.monotonic()
+    failed = 0
+    for i, symbol in enumerate(todo, 1):
+        try:
+            row = _classification_quote(symbol, log)
+        except (OSError, ValueError, IndexError, KeyError, TypeError) as exc:
+            failed += 1
+            log(f"skip {symbol} · {str(exc)[:100]}")
+            if getattr(exc, "code", None) in (401, 403, 429):
+                log("NSE access paused. Saved classifications are available for the backtest.")
+                break
+        else:
+            cls[symbol] = row
+            _checkpoint(cls)
+        time.sleep(.25)
+        seconds = round((time.monotonic()-started)*(len(todo)-i)/i)
+        U["progress"] = (f"{cached+i}/{total} checked · {symbol} · {cached+i-failed} current · "
+                         f"{failed} failed · ETA {seconds//60}m {seconds%60:02}s")
+        log(U["progress"])
+    current = sum(current_listing(s) for s in U["list"])
+    U["progress"] = f"classification: {current}/{total} current"
+    log(U["progress"])
 
 
 def yahoo_daily(y, rng="1y"):
