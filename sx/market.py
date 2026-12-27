@@ -2,12 +2,13 @@
 import json
 import time
 import urllib.parse
-import urllib.request
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+
+from lab import history_http
 
 IST = ZoneInfo("Asia/Kolkata")
 UA = {"User-Agent": "Mozilla/5.0"}
@@ -17,9 +18,7 @@ HOLI = DATA / "holidays.json"
 
 
 def get(url, timeout=20):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    return history_http.get(url, UA, timeout)
 
 
 def get_json(url, timeout=20):
